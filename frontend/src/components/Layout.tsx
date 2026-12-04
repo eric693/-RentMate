@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/client';
 import InstallPrompt from './InstallPrompt';
 import RentBellWatcher from './RentBellWatcher';
+import TransferBellWatcher from './TransferBellWatcher';
 import { can, canRoute, isAdmin } from '../lib/permissions';
 import {
   Home,
@@ -27,6 +28,7 @@ const FINANCE_ITEMS = [
   { to: '/finance', label: '財務總覽', exact: true },
   { to: '/finance/workbench', label: '收款工作台', exact: false },
   { to: '/finance/bell', label: '收租鈴聲', exact: false },
+  { to: '/finance/transfers', label: '轉帳回報', exact: false },
   { to: '/finance/records', label: '收租與電費紀錄', exact: false },
   { to: '/finance/stats', label: '房租與電費統計', exact: false },
   { to: '/finance/rent', label: '租金管理', exact: false },
@@ -60,6 +62,7 @@ export default function Layout() {
     <div className="flex h-screen bg-warm overflow-hidden">
       <InstallPrompt />
       {can(user, 'finance') && <RentBellWatcher />}
+      {can(user, 'finance') && <TransferBellWatcher />}
       {/* Sidebar */}
       <aside className="hidden md:flex flex-col w-56 bg-white border-r border-gray-100 flex-shrink-0">
         {/* Logo */}

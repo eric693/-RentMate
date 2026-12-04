@@ -56,6 +56,10 @@ import { getTenantCredit, getTenantsCreditOverview, getMyCredit } from '../contr
 import { getRentComps, getUnitPricing } from '../controllers/rentCompsController';
 import { tenantLogin, tenantAuthConfig } from '../controllers/tenantAuthController';
 import {
+  getTenantPayLink, getBankInfo, updateBankInfo, getPayPage, submitTransferReport,
+  listTransferReports, confirmTransferReport, rejectTransferReport,
+} from '../controllers/transferReportController';
+import {
   tenantMe, tenantContracts, tenantRentRecords, tenantPaymentInfo,
   tenantMaintenanceList, tenantCreateMaintenance,
 } from '../controllers/tenantPortalController';
@@ -100,6 +104,16 @@ router.post('/tenants', requireAuth, createTenant);
 router.put('/tenants/:id', requireAuth, updateTenant);
 router.delete('/tenants/:id', requireAuth, deleteTenant);
 router.post('/tenants/:id/line-code', requireAuth, generateTenantBindingCode);
+router.get('/tenants/:id/pay-link', requireAuth, getTenantPayLink);
+
+// ── 租客回報已轉帳 ──
+router.get('/pay/:token', getPayPage); // 公開：憑租客專屬連結
+router.post('/pay/:token/report', submitTransferReport);
+router.get('/transfer-reports', requireAuth, listTransferReports);
+router.post('/transfer-reports/:id/confirm', requireAuth, confirmTransferReport);
+router.post('/transfer-reports/:id/reject', requireAuth, rejectTransferReport);
+router.get('/settings/bank-info', requireAuth, getBankInfo);
+router.put('/settings/bank-info', requireAuth, updateBankInfo);
 
 // Contracts
 router.get('/contracts', requireAuth, getContracts);

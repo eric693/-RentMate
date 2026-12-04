@@ -36,6 +36,7 @@ const utilityBillController_1 = require("../controllers/utilityBillController");
 const creditController_1 = require("../controllers/creditController");
 const rentCompsController_1 = require("../controllers/rentCompsController");
 const tenantAuthController_1 = require("../controllers/tenantAuthController");
+const transferReportController_1 = require("../controllers/transferReportController");
 const tenantPortalController_1 = require("../controllers/tenantPortalController");
 const router = (0, express_1.Router)();
 // Auth
@@ -70,6 +71,15 @@ router.post('/tenants', auth_1.requireAuth, tenantController_1.createTenant);
 router.put('/tenants/:id', auth_1.requireAuth, tenantController_1.updateTenant);
 router.delete('/tenants/:id', auth_1.requireAuth, tenantController_1.deleteTenant);
 router.post('/tenants/:id/line-code', auth_1.requireAuth, tenantController_1.generateTenantBindingCode);
+router.get('/tenants/:id/pay-link', auth_1.requireAuth, transferReportController_1.getTenantPayLink);
+// ── 租客回報已轉帳 ──
+router.get('/pay/:token', transferReportController_1.getPayPage); // 公開：憑租客專屬連結
+router.post('/pay/:token/report', transferReportController_1.submitTransferReport);
+router.get('/transfer-reports', auth_1.requireAuth, transferReportController_1.listTransferReports);
+router.post('/transfer-reports/:id/confirm', auth_1.requireAuth, transferReportController_1.confirmTransferReport);
+router.post('/transfer-reports/:id/reject', auth_1.requireAuth, transferReportController_1.rejectTransferReport);
+router.get('/settings/bank-info', auth_1.requireAuth, transferReportController_1.getBankInfo);
+router.put('/settings/bank-info', auth_1.requireAuth, transferReportController_1.updateBankInfo);
 // Contracts
 router.get('/contracts', auth_1.requireAuth, contractController_1.getContracts);
 router.post('/contracts', auth_1.requireAuth, contractController_1.createContract);

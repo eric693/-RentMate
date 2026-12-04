@@ -19,6 +19,8 @@ import TaxReport from './pages/TaxReport';
 import Maintenance from './pages/Maintenance';
 import Settings from './pages/Settings';
 import SignContract from './pages/SignContract';
+import PayPage from './pages/PayPage';
+import TransferReports from './pages/TransferReports';
 import Listings from './pages/Listings';
 import ROIAnalysis from './pages/ROIAnalysis';
 import RentComps from './pages/RentComps';
@@ -55,6 +57,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/intro" element={<Intro />} />
           <Route path="/sign/:token" element={<SignContract />} />
+          <Route path="/pay/:token" element={<PayPage />} />
           <Route
             path="/"
             element={
@@ -74,6 +77,7 @@ export default function App() {
             <Route path="finance/records" element={<PermissionGate><DormRecords /></PermissionGate>} />
             <Route path="finance/utilities" element={<PermissionGate><UtilityBills /></PermissionGate>} />
             <Route path="finance/prepaid" element={<PermissionGate><PrepaidMeter /></PermissionGate>} />
+            <Route path="finance/transfers" element={<PermissionGate><TransferReports /></PermissionGate>} />
             <Route path="finance/reconcile" element={<PermissionGate><Reconciliation /></PermissionGate>} />
             <Route path="finance/expenses" element={<PermissionGate><ExpenseRecords /></PermissionGate>} />
             <Route path="finance/tax" element={<PermissionGate><TaxReport /></PermissionGate>} />

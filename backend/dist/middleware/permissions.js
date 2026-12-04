@@ -29,7 +29,7 @@ const PATH_MODULES = [
     [/^\/tenants\/[^/]+\/credit/, 'tenants'],
     [/^\/(tenants|tenant-credit|line\/tenants)/, 'tenants'],
     [/^\/(contracts|handovers|contract-templates)/, 'contracts'],
-    [/^\/(rent-records|rent-alerts|stats|dorm-records|collection-workbench|finance-overview|utility-bills|expenses|payments|prepaid|prepaid-records|tax-export|ai)/, 'finance'],
+    [/^\/(rent-records|rent-alerts|stats|dorm-records|collection-workbench|finance-overview|utility-bills|expenses|payments|prepaid|prepaid-records|tax-export|ai|transfer-reports)/, 'finance'],
     [/^\/maintenance/, 'maintenance'],
     [/^\/listings/, 'listings'],
     [/^\/roi/, 'roi'],

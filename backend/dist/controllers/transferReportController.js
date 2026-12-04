@@ -1,0 +1,269 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.getTenantPayLink = getTenantPayLink;
+exports.getBankInfo = getBankInfo;
+exports.updateBankInfo = updateBankInfo;
+exports.getPayPage = getPayPage;
+exports.submitTransferReport = submitTransferReport;
+exports.listTransferReports = listTransferReports;
+exports.confirmTransferReport = confirmTransferReport;
+exports.rejectTransferReport = rejectTransferReport;
+const crypto_1 = __importDefault(require("crypto"));
+const app_1 = require("../app");
+const config_1 = require("../config");
+const uploadService_1 = require("../services/uploadService");
+const lineService_1 = require("../services/lineService");
+// 租客回報「我已轉帳」：
+//   1. 管理員在租客頁取得租客專屬付款連結 /pay/:token，傳給租客（免登入）
+//   2. 租客在連結頁看到應繳金額與收款帳戶，轉帳後填金額／日期／末五碼／截圖回報
+//   3. 系統 LINE 通知管理員，後台房租鈴跳窗響鈴
+//   4. 管理員對過存摺按「確認入帳」→ 寫入租金單並 LINE 通知租客；查無款項則退回
+const MAX_PENDING_PER_TENANT = 5;
+const fmt = (n) => `NT$${n.toLocaleString()}`;
+const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(d);
+async function activeContract(tenantId) {
+    return app_1.prisma.contract.findFirst({
+        where: { tenantId, status: 'ACTIVE' },
+        include: { unit: { include: { property: true } } },
+        orderBy: { createdAt: 'desc' },
+    });
+}
+function outstandingOf(contractId) {
+    return app_1.prisma.rentRecord.findMany({
+        where: { contractId, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
+        orderBy: [{ year: 'asc' }, { month: 'asc' }],
+    });
+}
+// ── 管理員：取得（或產生）租客付款連結 ──────────────────────────
+async function getTenantPayLink(req, res) {
+    const tenant = await app_1.prisma.tenant.findFirst({ where: { id: req.params.id, userId: req.userId } });
+    if (!tenant) {
+        res.status(404).json({ error: '找不到租客' });
+        return;
+    }
+    let token = tenant.payToken;
+    if (!token || req.query.regenerate === '1') {
+        token = crypto_1.default.randomBytes(18).toString('base64url');
+        await app_1.prisma.tenant.update({ where: { id: tenant.id }, data: { payToken: token } });
+    }
+    res.json({ url: `${config_1.config.appUrl}/pay/${token}`, token });
+}
+// ── 管理員：收款帳戶（顯示在付款連結頁）──────────────────────────
+async function getBankInfo(req, res) {
+    const user = await app_1.prisma.user.findUnique({ where: { id: req.userId }, select: { bankInfo: true } });
+    res.json({ bankInfo: user?.bankInfo ?? '' });
+}
+async function updateBankInfo(req, res) {
+    const bankInfo = String(req.body.bankInfo ?? '').trim().slice(0, 500);
+    await app_1.prisma.user.update({ where: { id: req.userId }, data: { bankInfo: bankInfo || null } });
+    res.json({ bankInfo });
+}
+// ── 租客（公開，憑 token）：付款頁資料 ──────────────────────────
+async function getPayPage(req, res) {
+    const tenant = await app_1.prisma.tenant.findUnique({
+        where: { payToken: req.params.token },
+        include: { user: { select: { name: true, bankInfo: true } } },
+    });
+    if (!tenant) {
+        res.status(404).json({ error: '連結無效，請向管理員索取新的付款連結' });
+        return;
+    }
+    const contract = await activeContract(tenant.id);
+    const outstanding = contract ? await outstandingOf(contract.id) : [];
+    const reports = await app_1.prisma.transferReport.findMany({
+        where: { tenantId: tenant.id },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+    });
+    res.json({
+        tenantName: tenant.name,
+        landlordName: tenant.user.name,
+        bankInfo: tenant.user.bankInfo ?? '',
+        room: contract ? `${contract.unit.property.name} ${contract.unit.unitNumber}` : null,
+        monthlyRent: contract ? Number(contract.monthlyRent) : null,
+        outstanding: outstanding.map((r) => ({
+            id: r.id,
+            year: r.year,
+            month: r.month,
+            dueDate: r.dueDate,
+            remaining: Number(r.amount) - Number(r.paidAmount ?? 0),
+            status: r.status,
+        })),
+        reports: reports.map((r) => ({
+            id: r.id,
+            amount: Number(r.amount),
+            transferDate: r.transferDate,
+            last5: r.last5,
+            status: r.status,
+            rejectReason: r.rejectReason,
+            createdAt: r.createdAt,
+        })),
+    });
+}
+// ── 租客（公開，憑 token）：回報已轉帳 ──────────────────────────
+async function submitTransferReport(req, res) {
+    const tenant = await app_1.prisma.tenant.findUnique({ where: { payToken: req.params.token } });
+    if (!tenant) {
+        res.status(404).json({ error: '連結無效，請向管理員索取新的付款連結' });
+        return;
+    }
+    const amount = Math.round(Number(req.body.amount));
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
+        res.status(400).json({ error: '請填寫正確的轉帳金額' });
+        return;
+    }
+    const dateStr = String(req.body.transferDate ?? '');
+    const transferDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(`${dateStr}T12:00:00+08:00`) : null;
+    if (!transferDate || isNaN(transferDate.getTime()) || transferDate.getTime() > Date.now() + 86400000) {
+        res.status(400).json({ error: '請填寫正確的轉帳日期' });
+        return;
+    }
+    const last5 = String(req.body.last5 ?? '').replace(/\D/g, '');
+    if (last5 && last5.length !== 5) {
+        res.status(400).json({ error: '帳號末五碼請填 5 位數字' });
+        return;
+    }
+    const note = String(req.body.note ?? '').trim().slice(0, 200) || null;
+    const pendingCount = await app_1.prisma.transferReport.count({ where: { tenantId: tenant.id, status: 'PENDING' } });
+    if (pendingCount >= MAX_PENDING_PER_TENANT) {
+        res.status(429).json({ error: '您已有多筆回報等待管理員確認，請稍候或直接聯絡管理員' });
+        return;
+    }
+    // 對應的租金單：租客有選就用（須是自己現行合約的未結清帳單），否則取最早一筆未結清
+    const contract = await activeContract(tenant.id);
+    const outstanding = contract ? await outstandingOf(contract.id) : [];
+    const chosen = req.body.rentRecordId ? outstanding.find((r) => r.id === req.body.rentRecordId) : outstanding[0];
+    const screenshot = typeof req.body.screenshot === 'string' && req.body.screenshot
+        ? (0, uploadService_1.saveBase64Image)(req.body.screenshot, 'transfers')
+        : null;
+    const report = await app_1.prisma.transferReport.create({
+        data: {
+            userId: tenant.userId,
+            tenantId: tenant.id,
+            rentRecordId: chosen?.id ?? null,
+            amount,
+            transferDate,
+            last5: last5 || null,
+            screenshot,
+            note,
+        },
+    });
+    const room = contract ? `${contract.unit.property.name} ${contract.unit.unitNumber} ` : '';
+    const period = chosen ? `\n期別：${chosen.year}/${String(chosen.month).padStart(2, '0')}` : '';
+    await (0, lineService_1.sendLandlordMessage)(tenant.userId, `💰 租客回報已轉帳\n\n${room}${tenant.name}\n金額：${fmt(amount)}\n轉帳日：${dateStr}${last5 ? `\n末五碼：${last5}` : ''}${period}${note ? `\n備註：${note}` : ''}\n\n請對過存摺後到「轉帳回報」確認入帳：\n${config_1.config.appUrl}/finance/transfers`);
+    res.status(201).json({ id: report.id, status: report.status });
+}
+// ── 管理員：回報清單 ─────────────────────────────────────────
+async function listTransferReports(req, res) {
+    const status = String(req.query.status ?? '');
+    const reports = await app_1.prisma.transferReport.findMany({
+        where: {
+            userId: req.userId,
+            ...(['PENDING', 'CONFIRMED', 'REJECTED'].includes(status) ? { status: status } : {}),
+        },
+        include: {
+            tenant: {
+                include: {
+                    contracts: { where: { status: 'ACTIVE' }, include: { unit: { include: { property: true } } }, take: 1 },
+                },
+            },
+            rentRecord: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+    });
+    res.json(reports.map((r) => {
+        const c = r.tenant.contracts[0];
+        return {
+            id: r.id,
+            tenantId: r.tenantId,
+            tenantName: r.tenant.name,
+            tenantPhone: r.tenant.phone,
+            room: c ? `${c.unit.property.name} ${c.unit.unitNumber}` : '',
+            amount: Number(r.amount),
+            transferDate: r.transferDate,
+            last5: r.last5,
+            screenshot: r.screenshot,
+            note: r.note,
+            status: r.status,
+            rejectReason: r.rejectReason,
+            handledAt: r.handledAt,
+            createdAt: r.createdAt,
+            rentRecord: r.rentRecord
+                ? {
+                    id: r.rentRecord.id,
+                    year: r.rentRecord.year,
+                    month: r.rentRecord.month,
+                    amount: Number(r.rentRecord.amount),
+                    paidAmount: Number(r.rentRecord.paidAmount ?? 0),
+                    status: r.rentRecord.status,
+                }
+                : null,
+        };
+    }));
+}
+async function findOwnPending(id, userId) {
+    return app_1.prisma.transferReport.findFirst({ where: { id, userId, status: 'PENDING' }, include: { tenant: true } });
+}
+// ── 管理員：確認入帳 → 寫入租金單 + LINE 通知租客 ────────────────
+async function confirmTransferReport(req, res) {
+    const report = await findOwnPending(req.params.id, req.userId);
+    if (!report) {
+        res.status(404).json({ error: '找不到待確認的回報（可能已處理過）' });
+        return;
+    }
+    const amount = req.body.amount != null ? Math.round(Number(req.body.amount)) : Number(report.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+        res.status(400).json({ error: '入帳金額不正確' });
+        return;
+    }
+    const rentRecordId = req.body.rentRecordId ?? report.rentRecordId;
+    const record = rentRecordId
+        ? await app_1.prisma.rentRecord.findFirst({
+            where: { id: rentRecordId, contract: { tenantId: report.tenantId, unit: { property: { userId: req.userId } } } },
+        })
+        : null;
+    if (!record) {
+        res.status(400).json({ error: '請先選擇要入帳的租金單（這位租客目前沒有對應的未繳帳單）' });
+        return;
+    }
+    const totalPaid = Number(record.paidAmount ?? 0) + amount;
+    const fullyPaid = totalPaid >= Number(record.amount);
+    await app_1.prisma.$transaction([
+        app_1.prisma.rentRecord.update({
+            where: { id: record.id },
+            data: {
+                paidAmount: totalPaid,
+                paidDate: report.transferDate,
+                status: fullyPaid ? 'PAID' : 'PARTIAL',
+                paymentMethod: 'TRANSFER',
+            },
+        }),
+        app_1.prisma.transferReport.update({
+            where: { id: report.id },
+            data: { status: 'CONFIRMED', rentRecordId: record.id, amount, handledAt: new Date() },
+        }),
+    ]);
+    const period = `${record.year}/${String(record.month).padStart(2, '0')}`;
+    const remaining = Number(record.amount) - totalPaid;
+    const lineSent = await (0, lineService_1.sendTenantMessage)(report.tenantId, `✅ 已收到款項\n\n${report.tenant.name} 您好，您於 ${ymd(report.transferDate)} 的轉帳 ${fmt(amount)} 已確認入帳（${period} 租金）。${fullyPaid ? '\n本期已繳清，謝謝！' : `\n本期尚餘 ${fmt(remaining)} 未繳。`}`);
+    res.json({ ok: true, rentStatus: fullyPaid ? 'PAID' : 'PARTIAL', lineSent });
+}
+// ── 管理員：查無款項，退回 ───────────────────────────────────
+async function rejectTransferReport(req, res) {
+    const report = await findOwnPending(req.params.id, req.userId);
+    if (!report) {
+        res.status(404).json({ error: '找不到待確認的回報（可能已處理過）' });
+        return;
+    }
+    const reason = String(req.body.reason ?? '').trim().slice(0, 200) || '查無此筆入帳';
+    await app_1.prisma.transferReport.update({
+        where: { id: report.id },
+        data: { status: 'REJECTED', rejectReason: reason, handledAt: new Date() },
+    });
+    const lineSent = await (0, lineService_1.sendTenantMessage)(report.tenantId, `⚠️ 轉帳回報未通過\n\n${report.tenant.name} 您好，您回報 ${ymd(report.transferDate)} 轉帳 ${fmt(Number(report.amount))}，管理員目前${reason}。\n請確認轉帳是否成功，或直接聯絡管理員。`);
+    res.json({ ok: true, lineSent });
+}

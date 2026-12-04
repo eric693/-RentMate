@@ -127,6 +127,8 @@ export default function Settings() {
             </div>
           </div>
 
+          <BankInfoCard />
+
           {/* Landlord LINE Binding */}
           <div className="card">
             <div className="flex items-start gap-3 mb-4">
@@ -258,6 +260,41 @@ export default function Settings() {
       {tab === 'notifications' && (
         <NotificationsTab />
       )}
+    </div>
+  );
+}
+
+// 收款帳戶：顯示在租客付款連結頁，租客照著轉帳後按「我已轉帳」回報
+function BankInfoCard() {
+  const [value, setValue] = useState('');
+  const [saved, setSaved] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    api.get('/settings/bank-info').then((r) => { setValue(r.data.bankInfo); setSaved(r.data.bankInfo); }).catch(() => {});
+  }, []);
+  async function save() {
+    await api.put('/settings/bank-info', { bankInfo: value });
+    setSaved(value.trim());
+    setMsg('已儲存');
+    setTimeout(() => setMsg(''), 2500);
+  }
+  return (
+    <div className="card">
+      <h2 className="font-semibold text-gray-700">收款帳戶</h2>
+      <p className="text-xs text-gray-400 mt-0.5 mb-3">
+        會顯示在每位租客的付款連結頁（租客頁 →「付款連結」），租客轉帳後可直接按「我已轉帳」回報，系統會 LINE 通知你並響鈴。
+      </p>
+      <textarea
+        className="input min-h-[88px]"
+        maxLength={500}
+        placeholder={'例：\n台新銀行（812）\n帳號：2001-10-1234567\n戶名：王大明'}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <div className="flex items-center gap-3 mt-2">
+        <button onClick={save} disabled={value.trim() === saved} className="btn-primary text-sm disabled:opacity-50">儲存</button>
+        {msg && <span className="text-xs text-green-600">{msg}</span>}
+      </div>
     </div>
   );
 }

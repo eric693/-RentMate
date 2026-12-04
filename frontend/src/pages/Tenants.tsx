@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Plus, Search, MessageCircle, Phone, Mail, Home, CheckCircle2, History, Gauge, Users } from 'lucide-react';
+import { X, Plus, Search, MessageCircle, Phone, Mail, Home, CheckCircle2, History, Gauge, Users, Link2 } from 'lucide-react';
 import api from '../api/client';
 import { Tenant, Property, Contract, RentRecord } from '../types';
 import HowTo from '../components/HowTo';
@@ -50,6 +50,21 @@ export default function Tenants() {
     setContracts(c.data);
     setCredits(Object.fromEntries((cr.data as CreditOverview[]).map((x) => [x.tenantId, x])));
     setLoading(false);
+  }
+
+  async function copyPayLink(tenant: Tenant) {
+    try {
+      const { data } = await api.get(`/tenants/${tenant.id}/pay-link`);
+      const text = `${tenant.name} 您好，這是您的繳租連結，可查看應繳金額與匯款帳戶，轉帳後請點「我已轉帳」回報：\n${data.url}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        alert(`已複製 ${tenant.name} 的付款連結，貼到 LINE 傳給租客即可：\n\n${data.url}`);
+      } catch {
+        prompt('請複製以下內容傳給租客：', text);
+      }
+    } catch {
+      alert('無法取得付款連結，請稍後再試');
+    }
   }
 
   async function deleteTenant(id: string) {
@@ -201,6 +216,13 @@ export default function Tenants() {
                     className="flex items-center gap-1 text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg text-gray-500 hover:border-brand hover:text-brand transition-colors"
                   >
                     <History className="w-3.5 h-3.5" />繳租紀錄
+                  </button>
+                  <button
+                    onClick={() => copyPayLink(tenant)}
+                    title="複製這位租客的專屬付款連結，傳給租客；租客轉帳後可在連結裡按「我已轉帳」"
+                    className="flex items-center gap-1 text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg text-gray-500 hover:border-brand hover:text-brand transition-colors"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />付款連結
                   </button>
                   <button
                     onClick={() => setEditTenant(tenant)}

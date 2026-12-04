@@ -22,6 +22,7 @@ model User {
   permissions String[] @default([]) // STAFF 可進入的模組鍵；ADMIN 不受限
   active      Boolean  @default(true) // 停用後無法登入
   lastLoginAt DateTime?
+  bankInfo    String?  // 收款帳戶（顯示在租客付款連結頁），例：台新 812 / 帳號 / 戶名
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -98,12 +99,14 @@ model Tenant {
   lineBindingCode  String?
   lineBindingCodeExpiry DateTime?
   lineBoundAt      DateTime?
+  payToken         String?   @unique // 租客專屬付款連結 /pay/:token（免登入回報轉帳）
   createdAt        DateTime  @default(now())
 
   user                User                 @relation(fields: [userId], references: [id])
   contracts           Contract[]
   maintenanceRequests MaintenanceRequest[]
   creditSnapshot      TenantCreditSnapshot?
+  transferReports     TransferReport[]
 }
 
 model Contract {
@@ -197,6 +200,7 @@ model RentRecord {
   contract      Contract      @relation(fields: [contractId], references: [id])
   reminderLogs  ReminderLog[]
   payments      Payment[]
+  transferReports TransferReport[]
 
   @@unique([contractId, year, month])
 }
@@ -509,4 +513,32 @@ model ContractTemplate {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+enum TransferReportStatus {
+  PENDING   // 租客已回報，等管理員對帳
+  CONFIRMED // 管理員確認入帳（已寫入租金單）
+  REJECTED  // 管理員查無此筆款項
+}
+
+// 租客回報「我已轉帳」：管理員對過存摺後確認入帳或退回
+model TransferReport {
+  id           String               @id @default(cuid())
+  userId       String               // 房東（擁有者）id
+  tenantId     String
+  rentRecordId String?
+  amount       Decimal              @db.Decimal(10, 2)
+  transferDate DateTime
+  last5        String?              // 轉出帳號末五碼
+  screenshot   String?              // /uploads/transfers/...
+  note         String?
+  status       TransferReportStatus @default(PENDING)
+  rejectReason String?
+  handledAt    DateTime?
+  createdAt    DateTime             @default(now())
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rentRecord RentRecord? @relation(fields: [rentRecordId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
 }

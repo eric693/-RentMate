@@ -189,6 +189,34 @@ async function main() {
   }
   await call('GET', '/payments', { token: T });
 
+  // ── 租客回報已轉帳（付款連結 /pay/:token）──
+  await call('PUT', '/settings/bank-info', { token: T, body: { bankInfo: '測試銀行 999\n帳號 123' } });
+  const link = await call('GET', `/tenants/${T2}/pay-link`, { token: T });
+  const PT = link.data?.token;
+  const page = await call('GET', `/pay/${PT}`);
+  results.push({ ok: page.data?.bankInfo === '測試銀行 999\n帳號 123', method: 'CHECK', path: '付款頁顯示收款帳戶', status: page.status, ms: 0, error: '' });
+  await call('GET', '/pay/not-a-real-token', { expect: [404], label: '/pay/:token (無效連結)' });
+  const today8 = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
+  await call('POST', `/pay/${PT}/report`, { body: { amount: 0, transferDate: today8 }, expect: [400], label: '/pay/:token/report (金額錯)' });
+  await call('POST', `/pay/${PT}/report`, { body: { amount: 100, transferDate: today8, last5: '12' }, expect: [400], label: '/pay/:token/report (末五碼錯)' });
+  const futRec = id(await call('POST', '/rent-records', { token: T, body: { contractId: C2, year: ym.year + 3, month: 3 } }));
+  await call('POST', `/pay/${PT}/report`, { body: { rentRecordId: futRec, amount: 9000, transferDate: today8, last5: '12345', note: '煙霧測試' } });
+  const pend = await call('GET', '/transfer-reports?status=PENDING', { token: T });
+  const rep = (pend.data ?? []).find?.((r) => r.rentRecord?.id === futRec);
+  results.push({ ok: !!rep && rep.last5 === '12345', method: 'CHECK', path: '轉帳回報出現在待確認', status: rep ? 'found' : 'none', ms: 0, error: '' });
+  if (rep) {
+    const conf = await call('POST', `/transfer-reports/${rep.id}/confirm`, { token: T });
+    results.push({ ok: conf.data?.rentStatus === 'PAID', method: 'CHECK', path: '確認入帳 → 租金單已繳', status: conf.data?.rentStatus ?? conf.status, ms: 0, error: '' });
+    await call('POST', `/transfer-reports/${rep.id}/confirm`, { token: T, expect: [404], label: '/transfer-reports/:id/confirm (重複確認)' });
+  }
+  await call('POST', `/pay/${PT}/report`, { body: { amount: 50, transferDate: today8 } });
+  const pend2 = await call('GET', '/transfer-reports?status=PENDING', { token: T });
+  const rep2 = (pend2.data ?? [])[0];
+  if (rep2) await call('POST', `/transfer-reports/${rep2.id}/reject`, { token: T, body: { reason: '測試退回' } });
+  const page2 = await call('GET', `/pay/${PT}`);
+  const sts = (page2.data?.reports ?? []).map((r) => r.status).sort().join(',');
+  results.push({ ok: sts === 'CONFIRMED,REJECTED', method: 'CHECK', path: '付款頁回報紀錄狀態', status: sts || 'none', ms: 0, error: '' });
+
   // ── 報表／分析 ──
   for (const p of ['/calendar', '/collection-workbench', '/finance-overview', '/roi', `/tax-export/precheck?year=${ym.year}`, '/rent-comps', `/units/${U1}/pricing`, '/tenant-credit', `/tenants/${T1}/credit`]) {
     await call('GET', p, { token: T });
