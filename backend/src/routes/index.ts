@@ -60,6 +60,10 @@ import {
   listTransferReports, confirmTransferReport, rejectTransferReport,
 } from '../controllers/transferReportController';
 import {
+  getBankAccount, setBankAccount, removeBankAccount, previewStatement, sendStatement, sendAllStatements,
+  previewImport, runImport,
+} from '../controllers/billingController';
+import {
   tenantMe, tenantContracts, tenantRentRecords, tenantPaymentInfo,
   tenantMaintenanceList, tenantCreateMaintenance,
 } from '../controllers/tenantPortalController';
@@ -114,6 +118,16 @@ router.post('/transfer-reports/:id/confirm', requireAuth, confirmTransferReport)
 router.post('/transfer-reports/:id/reject', requireAuth, rejectTransferReport);
 router.get('/settings/bank-info', requireAuth, getBankInfo);
 router.put('/settings/bank-info', requireAuth, updateBankInfo);
+
+// ── 合約虛擬帳號／帳單／匯入對帳單 ──
+router.get('/contracts/:id/bank-account', requireAuth, getBankAccount);
+router.put('/contracts/:id/bank-account', requireAuth, setBankAccount);
+router.delete('/contracts/:id/bank-account', requireAuth, removeBankAccount);
+router.get('/contracts/:id/statement', requireAuth, previewStatement);
+router.post('/contracts/:id/statement/send', requireAuth, sendStatement);
+router.post('/statements/send-all', requireAuth, sendAllStatements);
+router.post('/payments/import/preview', requireAuth, previewImport);
+router.post('/payments/import', requireAuth, runImport);
 
 // Contracts
 router.get('/contracts', requireAuth, getContracts);

@@ -20,7 +20,8 @@ export async function getPayments(req: AuthRequest, res: Response) {
     where: {
       OR: [
         { contractId: { in: contractIds } },
-        { contractId: null, status: 'UNMATCHED' }, // 查無帳號的孤兒入帳
+        { userId: req.userId! },
+        { contractId: null, userId: null, status: 'UNMATCHED' }, // 查無帳號的孤兒入帳（來源不明）
       ],
     },
     include: {
@@ -38,7 +39,7 @@ export async function getUnmatchedPayments(req: AuthRequest, res: Response) {
   const payments = await prisma.payment.findMany({
     where: {
       status: 'UNMATCHED',
-      OR: [{ contractId: { in: contractIds } }, { contractId: null }],
+      OR: [{ contractId: { in: contractIds } }, { userId: req.userId! }, { contractId: null, userId: null }],
     },
     include: { contract: { include: { tenant: true, unit: true } } },
     orderBy: { paidAt: 'desc' },

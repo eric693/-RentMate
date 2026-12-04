@@ -306,6 +306,7 @@ async function deletePayment(req, res) {
         where: {
             id: req.params.id,
             OR: [
+                { userId },
                 { contract: { unit: { property: { userId } } } },
                 { virtualAccount: { contract: { unit: { property: { userId } } } } },
             ],

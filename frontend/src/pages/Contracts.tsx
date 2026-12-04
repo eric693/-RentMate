@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Plus, Search, AlertTriangle, Calendar, User, Home, FileSignature, CheckCircle2, Send, Copy, Check, Wallet, ShieldCheck, ClipboardCheck, FileText, Pencil, Trash2 } from 'lucide-react';
+import { X, Plus, Search, AlertTriangle, Calendar, User, Home, FileSignature, CheckCircle2, Send, Copy, Check, Wallet, ShieldCheck, ClipboardCheck, FileText, Pencil, Trash2, Landmark, Receipt } from 'lucide-react';
 import api from '../api/client';
 import { Contract, Property, Tenant, Unit } from '../types';
 import DepositRefundModal from '../components/DepositRefundModal';
@@ -7,6 +7,7 @@ import ComplianceModal from '../components/ComplianceModal';
 import HandoverModal from '../components/HandoverModal';
 import ContractDocumentModal from '../components/ContractDocumentModal';
 import HowTo from '../components/HowTo';
+import { BankAccountModal, StatementModal, SendAllStatementsButton } from '../components/BillingModals';
 
 type FilterType = 'all' | 'active' | 'expiring' | 'expired' | 'terminated';
 
@@ -26,6 +27,8 @@ export default function Contracts() {
   const [handoverModal, setHandoverModal] = useState<Contract | null>(null);
   const [documentModal, setDocumentModal] = useState<Contract | null>(null);
   const [editContract, setEditContract] = useState<Contract | null>(null);
+  const [bankModal, setBankModal] = useState<Contract | null>(null);
+  const [statementModal, setStatementModal] = useState<Contract | null>(null);
 
   useEffect(() => { fetchAll(); }, []);
 
@@ -120,9 +123,12 @@ export default function Contracts() {
           <h1 className="text-xl font-bold text-gray-800">合約管理</h1>
           <p className="text-xs text-gray-400 mt-0.5">共 {contracts.length} 份合約，{counts.active} 份進行中</p>
         </div>
+        <div className="flex gap-2">
+        <SendAllStatementsButton />
         <button onClick={() => setShowAdd(true)} className="btn-primary text-sm flex items-center gap-1.5">
           <Plus className="w-4 h-4" />新增合約
         </button>
+        </div>
       </div>
 
       <HowTo module="contracts" />
@@ -275,6 +281,26 @@ export default function Contracts() {
                       </button>
                     )}
                     <button
+                      onClick={() => setStatementModal(c)}
+                      className="text-xs px-3 py-1.5 border border-brand/30 rounded-lg text-brand hover:bg-brand/5 transition-colors flex items-center gap-1"
+                    >
+                      <Receipt className="w-3 h-3" />帳單
+                    </button>
+                    <button
+                      onClick={() => setBankModal(c)}
+                      className={`text-xs px-3 py-1.5 border rounded-lg transition-colors flex items-center gap-1 ${
+                        c.virtualAccount && c.virtualAccount.provider !== 'SANDBOX'
+                          ? 'border-green-200 text-green-700 bg-green-50 hover:bg-green-100'
+                          : 'border-brand/30 text-brand hover:bg-brand/5'
+                      }`}
+                      title="銀行配發的虛擬帳號"
+                    >
+                      <Landmark className="w-3 h-3" />
+                      {c.virtualAccount && c.virtualAccount.provider !== 'SANDBOX'
+                        ? `${c.virtualAccount.bankName ?? ''} ${c.virtualAccount.accountNumber}`
+                        : '收款帳號'}
+                    </button>
+                    <button
                       onClick={() => setDocumentModal(c)}
                       className="text-xs px-3 py-1.5 border border-brand/30 rounded-lg text-brand hover:bg-brand/5 transition-colors flex items-center gap-1"
                     >
@@ -395,6 +421,17 @@ export default function Contracts() {
       {documentModal && (
         <ContractDocumentModal contract={documentModal} onClose={() => setDocumentModal(null)} />
       )}
+
+      {bankModal && (
+        <BankAccountModal
+          contractId={bankModal.id}
+          title={`${bankModal.unit?.property?.name ?? ''} ${bankModal.unit?.unitNumber ?? ''} ${bankModal.tenant?.name ?? ''}`}
+          current={bankModal.virtualAccount ?? null}
+          onClose={() => setBankModal(null)}
+          onSaved={() => { setBankModal(null); fetchAll(); }}
+        />
+      )}
+      {statementModal && <StatementModal contractId={statementModal.id} onClose={() => setStatementModal(null)} />}
 
       {handoverModal && (
         <HandoverModal contract={handoverModal} onClose={() => setHandoverModal(null)} />

@@ -47,6 +47,7 @@ export interface Tenant {
 }
 
 export interface Contract {
+  virtualAccount?: { provider: string; bankName: string | null; bankCode: string; accountNumber: string } | null;
   id: string;
   unitId: string;
   tenantId: string;

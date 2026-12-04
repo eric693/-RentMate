@@ -217,6 +217,49 @@ async function main() {
   const sts = (page2.data?.reports ?? []).map((r) => r.status).sort().join(',');
   results.push({ ok: sts === 'CONFIRMED,REJECTED', method: 'CHECK', path: '付款頁回報紀錄狀態', status: sts || 'none', ms: 0, error: '' });
 
+  // ── 合約虛擬帳號／帳單／匯入對帳單 ──
+  const vaNo = String(Date.now()).slice(-12).padStart(14, '9');
+  await call('PUT', `/contracts/${C2}/bank-account`, { token: T, body: { bank: 'FUBON', accountNumber: '12' }, expect: [400], label: '/contracts/:id/bank-account (帳號錯)' });
+  await call('PUT', `/contracts/${C2}/bank-account`, { token: T, body: { bank: 'FUBON', accountNumber: vaNo } });
+  await call('PUT', `/contracts/${C1}/bank-account`, { token: T, body: { bank: 'ESUN', accountNumber: vaNo }, expect: [409], label: '/contracts/:id/bank-account (帳號重複)' });
+  const cl = await call('GET', '/contracts', { token: T });
+  const c2va = (cl.data ?? []).find?.((c) => c.id === C2)?.virtualAccount;
+  results.push({ ok: c2va?.accountNumber === vaNo && c2va?.bankCode === '012', method: 'CHECK', path: '合約列表帶出虛擬帳號', status: c2va?.provider ?? 'none', ms: 0, error: '' });
+  const st = await call('GET', `/contracts/${C2}/statement`, { token: T });
+  results.push({ ok: String(st.data?.text ?? '').includes(vaNo) && String(st.data?.text ?? '').includes('/pay/'), method: 'CHECK', path: '帳單含虛擬帳號與付款連結', status: st.status, ms: 0, error: '' });
+  await call('POST', `/contracts/${C2}/statement/send`, { token: T });
+  await call('POST', '/statements/send-all', { token: T });
+  const doc = await call('GET', `/contracts/${C2}/document`, { token: T, expect: [200, 404] });
+  if (doc.status === 200) results.push({ ok: String(doc.data?.rendered ?? '').includes(vaNo), method: 'CHECK', path: '租約書帶出匯款帳號', status: 200, ms: 0, error: '' });
+  const page3 = await call('GET', `/pay/${PT}`);
+  results.push({ ok: String(page3.data?.bankInfo ?? '').includes(vaNo), method: 'CHECK', path: '付款頁顯示虛擬帳號', status: page3.status, ms: 0, error: '' });
+
+  // 租客先回報一筆（金額＋末五碼），對帳單裡出現相符的入帳應自動確認
+  await call('POST', `/pay/${PT}/report`, { body: { amount: 4321, transferDate: today8, last5: '54321' } });
+  const roc = (d) => `${d.getFullYear() - 1911}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+  const csv = [
+    '台北富邦銀行 存款交易明細',
+    '交易日期,摘要,支出金額,存入金額,餘額,備註',
+    `${roc(new Date())},跨行轉入,,"5,000","105,000",虛擬帳號${vaNo}`,
+    `${roc(new Date())},提款,"1,000",,"104,000",`,
+    `${roc(new Date())},轉入,,"4,321","108,321",0081234554321 陳租客`,
+    `${roc(new Date())},轉入,,777,"109,098",不明款項`,
+  ].join('\r\n');
+  const iconv = (await import('iconv-lite')).default;
+  const file = iconv.encode(csv, 'big5').toString('base64');
+  const pv = await call('POST', '/payments/import/preview', { token: T, body: { file, filename: 'fubon.csv' } });
+  results.push({ ok: pv.data?.headerRow === 1 && pv.data?.mapping?.credit === 3 && pv.data?.mapping?.date === 0 && (pv.data?.headers ?? []).includes('摘要'), method: 'CHECK', path: '對帳單預覽（Big5、表頭偵測）', status: JSON.stringify(pv.data?.mapping ?? {}).slice(0, 80), ms: 0, error: '' });
+  const imp = await call('POST', '/payments/import', { token: T, body: { file, filename: 'fubon.csv', bank: 'FUBON', headerRow: pv.data?.headerRow, mapping: pv.data?.mapping } });
+  const rs = (imp.data?.results ?? []).map((r) => r.result).join(',');
+  results.push({ ok: imp.data?.summary?.total === 3 && /^(MATCHED|PARTIAL),REPORT,UNMATCHED$/.test(rs), method: 'CHECK', path: '匯入對帳單：虛擬帳號／回報／未匹配', status: rs || 'none', ms: 0, error: JSON.stringify(imp.data?.results ?? imp.data).slice(0, 160) });
+  const imp2 = await call('POST', '/payments/import', { token: T, body: { file, filename: 'fubon.csv', bank: 'FUBON', headerRow: pv.data?.headerRow, mapping: pv.data?.mapping } });
+  results.push({ ok: imp2.data?.summary?.duplicate === 3, method: 'CHECK', path: '重複匯入不重複入帳', status: imp2.data?.summary?.duplicate ?? 'none', ms: 0, error: '' });
+  const un = await call('GET', '/payments/unmatched', { token: T });
+  const orphan = (un.data ?? []).find?.((p) => Number(p.amount) === 777);
+  results.push({ ok: !!orphan, method: 'CHECK', path: '未匹配款項出現在對帳中心', status: orphan ? 'found' : 'none', ms: 0, error: '' });
+  if (orphan) await call('GET', `/payments/${orphan.id}/suggestions`, { token: T });
+  await call('DELETE', `/contracts/${C2}/bank-account`, { token: T });
+
   // ── 報表／分析 ──
   for (const p of ['/calendar', '/collection-workbench', '/finance-overview', '/roi', `/tax-export/precheck?year=${ym.year}`, '/rent-comps', `/units/${U1}/pricing`, '/tenant-credit', `/tenants/${T1}/credit`]) {
     await call('GET', p, { token: T });

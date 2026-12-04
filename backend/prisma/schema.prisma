@@ -328,7 +328,8 @@ model LineBinding {
 model VirtualAccount {
   id            String   @id @default(cuid())
   contractId    String   @unique
-  provider      String   @default("SANDBOX") // SANDBOX | LINEPAY | BANK
+  provider      String   @default("SANDBOX") // SANDBOX（系統模擬）| FUBON | ESUN | OTHER（銀行配發，管理員填入）
+  bankName      String?  // 顯示用，例：台北富邦銀行
   bankCode      String   @default("000")
   accountNumber String   @unique
   createdAt     DateTime @default(now())
@@ -339,6 +340,7 @@ model VirtualAccount {
 
 model Payment {
   id               String        @id @default(cuid())
+  userId           String?       // 房東（擁有者）id：匯入對帳單的入帳一定有；舊資料／webhook 孤兒可能為 null
   contractId       String?
   rentRecordId     String?
   virtualAccountId String?
@@ -356,6 +358,8 @@ model Payment {
   contract       Contract?       @relation(fields: [contractId], references: [id])
   rentRecord     RentRecord?     @relation(fields: [rentRecordId], references: [id])
   virtualAccount VirtualAccount? @relation(fields: [virtualAccountId], references: [id])
+
+  @@index([userId, status])
 }
 
 enum PaymentStatus {

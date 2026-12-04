@@ -37,6 +37,7 @@ const creditController_1 = require("../controllers/creditController");
 const rentCompsController_1 = require("../controllers/rentCompsController");
 const tenantAuthController_1 = require("../controllers/tenantAuthController");
 const transferReportController_1 = require("../controllers/transferReportController");
+const billingController_1 = require("../controllers/billingController");
 const tenantPortalController_1 = require("../controllers/tenantPortalController");
 const router = (0, express_1.Router)();
 // Auth
@@ -80,6 +81,15 @@ router.post('/transfer-reports/:id/confirm', auth_1.requireAuth, transferReportC
 router.post('/transfer-reports/:id/reject', auth_1.requireAuth, transferReportController_1.rejectTransferReport);
 router.get('/settings/bank-info', auth_1.requireAuth, transferReportController_1.getBankInfo);
 router.put('/settings/bank-info', auth_1.requireAuth, transferReportController_1.updateBankInfo);
+// ── 合約虛擬帳號／帳單／匯入對帳單 ──
+router.get('/contracts/:id/bank-account', auth_1.requireAuth, billingController_1.getBankAccount);
+router.put('/contracts/:id/bank-account', auth_1.requireAuth, billingController_1.setBankAccount);
+router.delete('/contracts/:id/bank-account', auth_1.requireAuth, billingController_1.removeBankAccount);
+router.get('/contracts/:id/statement', auth_1.requireAuth, billingController_1.previewStatement);
+router.post('/contracts/:id/statement/send', auth_1.requireAuth, billingController_1.sendStatement);
+router.post('/statements/send-all', auth_1.requireAuth, billingController_1.sendAllStatements);
+router.post('/payments/import/preview', auth_1.requireAuth, billingController_1.previewImport);
+router.post('/payments/import', auth_1.requireAuth, billingController_1.runImport);
 // Contracts
 router.get('/contracts', auth_1.requireAuth, contractController_1.getContracts);
 router.post('/contracts', auth_1.requireAuth, contractController_1.createContract);

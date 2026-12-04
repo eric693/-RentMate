@@ -30,7 +30,8 @@ async function getOrCreateVirtualAccount(contractId) {
 //  3. 金額足額 → PAID；不足 → PARTIAL（累加已繳）。
 //  4. 找不到帳號或無未結清紀錄 → 記為 UNMATCHED 待人工處理。
 //  5. providerTxnId 已存在 → 視為重複入帳，直接略過（冪等）。
-async function reconcilePayment(np) {
+async function reconcilePayment(np, opts = {}) {
+    const notifyLandlord = opts.notifyLandlord ?? true;
     // 冪等：同一筆 provider 交易只處理一次
     const dup = await app_1.prisma.payment.findUnique({ where: { providerTxnId: np.providerTxnId } });
     if (dup) {
@@ -48,6 +49,7 @@ async function reconcilePayment(np) {
     if (!va) {
         const payment = await app_1.prisma.payment.create({
             data: {
+                userId: opts.userId,
                 amount: np.amount,
                 paidAt: np.paidAt,
                 provider: (0, payment_1.getPaymentProvider)().name,
@@ -70,6 +72,7 @@ async function reconcilePayment(np) {
         const payment = await app_1.prisma.payment.create({
             data: {
                 contractId: contract.id,
+                userId: contract.unit.property.userId,
                 virtualAccountId: va.id,
                 amount: np.amount,
                 paidAt: np.paidAt,
@@ -81,7 +84,8 @@ async function reconcilePayment(np) {
                 note: '查無未結清的繳租紀錄（可能溢繳或預繳）',
             },
         });
-        await notifyLandlordUnmatched(contract.unit.property.userId, contract, np.amount, '查無未結清帳單');
+        if (notifyLandlord)
+            await notifyLandlordUnmatched(contract.unit.property.userId, contract, np.amount, '查無未結清帳單');
         return { status: 'UNMATCHED', paymentId: payment.id, message: '查無未結清帳單，需人工處理' };
     }
     // 計算累計已繳
@@ -102,6 +106,7 @@ async function reconcilePayment(np) {
         app_1.prisma.payment.create({
             data: {
                 contractId: contract.id,
+                userId: contract.unit.property.userId,
                 rentRecordId: target.id,
                 virtualAccountId: va.id,
                 amount: np.amount,
@@ -119,7 +124,8 @@ async function reconcilePayment(np) {
     const propName = contract.unit.property.name;
     const unitNum = contract.unit.unitNumber;
     const amountStr = `NT$${np.amount.toLocaleString()}`;
-    await (0, lineService_1.sendLandlordMessage)(contract.unit.property.userId, `已收到租金入帳\n\n${propName} ${unitNum} ${contract.tenant.name}\n金額：${amountStr}\n${target.year} 年 ${target.month} 月租金${fullyPaid ? '已全額銷帳' : `部分繳納（已繳 NT$${totalPaid.toLocaleString()} / 應繳 NT$${expected.toLocaleString()}）`}`);
+    if (notifyLandlord)
+        await (0, lineService_1.sendLandlordMessage)(contract.unit.property.userId, `已收到租金入帳\n\n${propName} ${unitNum} ${contract.tenant.name}\n金額：${amountStr}\n${target.year} 年 ${target.month} 月租金${fullyPaid ? '已全額銷帳' : `部分繳納（已繳 NT$${totalPaid.toLocaleString()} / 應繳 NT$${expected.toLocaleString()}）`}`);
     if (contract.tenant.lineUserId) {
         await (0, lineService_1.sendTenantMessage)(contract.tenant.id, `收款確認\n\n${contract.tenant.name} 您好，已收到您 ${target.year} 年 ${target.month} 月的租金 ${amountStr}${fullyPaid ? '，本期已結清，謝謝您！' : `，目前已繳 NT$${totalPaid.toLocaleString()}，尚餘 NT$${(expected - totalPaid).toLocaleString()}。`}`);
     }
@@ -135,7 +141,7 @@ async function notifyLandlordUnmatched(userId, contract, amount, reason) {
 }
 async function suggestMatches(paymentId, userId) {
     const payment = await app_1.prisma.payment.findUnique({ where: { id: paymentId } });
-    if (!payment)
+    if (!payment || (payment.userId && payment.userId !== userId))
         throw new Error('找不到入帳紀錄');
     const payAmount = Number(payment.amount);
     const payerName = (payment.payerName ?? '').replace(/\s/g, '');
@@ -198,8 +204,10 @@ async function suggestMatches(paymentId, userId) {
 // 人工銷帳：把一筆未匹配的 Payment 指定到某張繳租紀錄
 async function manualMatch(paymentId, rentRecordId, userId) {
     const payment = await app_1.prisma.payment.findUnique({ where: { id: paymentId } });
-    if (!payment)
+    if (!payment || (payment.userId && payment.userId !== userId))
         throw new Error('找不到入帳紀錄');
+    if (payment.rentRecordId)
+        throw new Error('這筆入帳已經銷帳過了');
     const record = await app_1.prisma.rentRecord.findUnique({
         where: { id: rentRecordId },
         include: { contract: { include: { unit: { include: { property: true } } } } },
@@ -225,6 +233,7 @@ async function manualMatch(paymentId, rentRecordId, userId) {
             data: {
                 rentRecordId,
                 contractId: record.contractId,
+                userId,
                 status: 'MANUAL',
                 reconciledAt: new Date(),
             },

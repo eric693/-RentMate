@@ -1,5 +1,6 @@
 import { prisma } from '../app';
 import { sendTenantMessage } from './lineService';
+import { buildStatement } from './statementService';
 
 export interface ReminderRunOptions {
   /** 只跑這位房東；不給則跑全部（手動觸發用） */
@@ -97,7 +98,8 @@ export async function runDailyReminders(
       if (opts.only !== 'OVERDUE' && daysUntilDue === setting.daysBefore) {
         const key = `before_${setting.daysBefore}d`;
         if (!sentKeys.has(key)) {
-          const text = `📅 繳租提醒\n\n您好 ${tenant.name}，\n${propName} ${unitNum} 的租金將於 ${setting.daysBefore} 天後（${dueDate.toLocaleDateString('zh-TW')}）到期。\n\n💰 應繳金額：NT$${Number(record.amount).toLocaleString()}\n\n請記得準時繳納，謝謝！`;
+          // 帳單格式：列出所有未繳期別＋匯款帳號＋付款連結
+          const text = (await buildStatement(record.contractId, `📅 繳租提醒：${propName} ${unitNum}\n租金將於 ${setting.daysBefore} 天後（${dueDate.toLocaleDateString('zh-TW')}）到期`)).text;
           const ok = await sendTenantMessage(tenant.id, text);
           await prisma.reminderLog.upsert({
             where: { rentRecordId_triggerKey: { rentRecordId: record.id, triggerKey: key } },
@@ -112,7 +114,7 @@ export async function runDailyReminders(
       if (opts.only !== 'OVERDUE' && daysUntilDue === 0 && setting.remindOnDue) {
         const key = 'on_due';
         if (!sentKeys.has(key)) {
-          const text = `🔔 今日繳租提醒\n\n您好 ${tenant.name}，\n${propName} ${unitNum} 的租金今天（${dueDate.toLocaleDateString('zh-TW')}）到期！\n\n💰 應繳金額：NT$${Number(record.amount).toLocaleString()}\n\n請盡快完成繳納，感謝配合！`;
+          const text = (await buildStatement(record.contractId, `🔔 今日繳租提醒：${propName} ${unitNum}\n租金今天（${dueDate.toLocaleDateString('zh-TW')}）到期`)).text;
           const ok = await sendTenantMessage(tenant.id, text);
           await prisma.reminderLog.upsert({
             where: { rentRecordId_triggerKey: { rentRecordId: record.id, triggerKey: key } },
@@ -131,7 +133,7 @@ export async function runDailyReminders(
         if (shouldSend) {
           const key = `overdue_day${daysOverdue}`;
           if (!sentKeys.has(key)) {
-            const text = `⚠️ 租金逾期通知\n\n您好 ${tenant.name}，\n${propName} ${unitNum} 的租金已逾期 ${daysOverdue} 天！\n\n💰 應繳金額：NT$${Number(record.amount).toLocaleString()}\n📅 原到期日：${dueDate.toLocaleDateString('zh-TW')}\n\n請盡快聯繫房東並完成繳納。`;
+            const text = (await buildStatement(record.contractId, `⚠️ 租金逾期通知：${propName} ${unitNum}\n已逾期 ${daysOverdue} 天，請盡快繳納`)).text;
             const ok = await sendTenantMessage(tenant.id, text);
             await prisma.reminderLog.upsert({
               where: { rentRecordId_triggerKey: { rentRecordId: record.id, triggerKey: key } },

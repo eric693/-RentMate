@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Sparkles, Link2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Sparkles, Link2, AlertCircle, CheckCircle2, Upload } from 'lucide-react';
+import BankImportModal from '../components/BankImportModal';
 import api from '../api/client';
 import HowTo from '../components/HowTo';
 import SearchBox, { matches } from '../components/SearchBox';
@@ -42,6 +43,7 @@ export default function Reconciliation() {
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState('');
 
+  const [showImport, setShowImport] = useState(false);
   useEffect(() => { fetchData(); }, []);
 
   async function fetchData() {
@@ -86,10 +88,16 @@ export default function Reconciliation() {
 
   return (
     <div className="px-6 py-6 max-w-3xl">
-      <div className="mb-6">
-        <h1 className="text-xl font-bold text-gray-800">對帳中心</h1>
-        <p className="text-xs text-gray-400 mt-0.5">自動比對付款人、金額與期數，一鍵銷帳</p>
+      <div className="mb-6 flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-gray-800">對帳中心</h1>
+          <p className="text-xs text-gray-400 mt-0.5">上傳銀行對帳單自動銷帳；對不上的款項，系統比對付款人、金額與期數給建議</p>
+        </div>
+        <button onClick={() => setShowImport(true)} className="btn-primary text-sm flex items-center gap-1.5 whitespace-nowrap">
+          <Upload className="w-4 h-4" />匯入對帳單
+        </button>
       </div>
+      {showImport && <BankImportModal onClose={() => setShowImport(false)} onDone={fetchData} />}
 
       <HowTo module="reconcile" />
 

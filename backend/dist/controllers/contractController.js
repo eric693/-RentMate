@@ -52,6 +52,7 @@ async function getContracts(req, res) {
             ...(status ? { status: status } : {}),
         },
         include: {
+            virtualAccount: true,
             unit: { include: { property: true } },
             tenant: true,
             rentRecords: { orderBy: { dueDate: 'desc' }, take: 1 },

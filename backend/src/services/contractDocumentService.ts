@@ -1,3 +1,4 @@
+import { payAccountInline } from './statementService';
 import { prisma } from '../app';
 
 // 租約書全文。內容存 {{變數}} 佔位符，顯示與傳送時才代入合約的實際欄位，
@@ -16,6 +17,7 @@ export const DOCUMENT_VARIABLES: { key: string; label: string }[] = [
   { key: 'rent', label: '月租金' },
   { key: 'deposit', label: '押金' },
   { key: 'dueDay', label: '每月繳租日' },
+  { key: 'payAccount', label: '租金匯款帳號（合約虛擬帳號或收款帳戶）' },
   { key: 'today', label: '今日日期' },
   { key: 'notes', label: '合約備註' },
 ];
@@ -34,7 +36,7 @@ export const DEFAULT_TEMPLATE = `住宅租賃契約書
 租期屆滿前，經雙方合意得續訂租約。
 
 第三條　租金及押金
-一、月租金新臺幣 {{rent}} 元整，乙方應於每月 {{dueDay}} 日前繳納。
+一、月租金新臺幣 {{rent}} 元整，乙方應於每月 {{dueDay}} 日前匯入：{{payAccount}}。
 二、押金新臺幣 {{deposit}} 元整，於本契約簽訂時由乙方交付甲方。
 三、押金於租期屆滿、乙方遷空返還租賃標的並結清相關費用後，由甲方無息返還。
 
@@ -107,6 +109,7 @@ async function buildContext(contractId: string): Promise<RenderContext> {
     dueDay: String(c.rentDueDay),
     today: fmt(new Date()),
     notes: c.notes?.trim() || '（無）',
+    payAccount: await payAccountInline(c.id, c.unit.property.userId),
   };
 }
 
