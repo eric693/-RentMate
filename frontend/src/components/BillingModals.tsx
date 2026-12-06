@@ -30,6 +30,25 @@ export function BankAccountModal({ contractId, title, current, onClose, onSaved 
   const [bankCode, setBankCode] = useState(real?.provider === 'OTHER' ? real.bankCode : '');
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
+  const [fubonNext, setFubonNext] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (real) return;
+    api.get('/settings/va-config/fubon').then((r) => setFubonNext(r.data?.next ?? null)).catch(() => {});
+  }, [real]);
+
+  async function auto() {
+    setErr('');
+    setSaving(true);
+    try {
+      await api.post(`/contracts/${contractId}/bank-account/auto`, { bank: 'FUBON' });
+      onSaved();
+    } catch (e: any) {
+      setErr(e.response?.data?.error ?? '配發失敗');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -71,6 +90,15 @@ export function BankAccountModal({ contractId, title, current, onClose, onSaved 
             {BANK_OPTIONS.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
           </select>
         </label>
+        {bank === 'FUBON' && !real && fubonNext && (
+          <div className="flex items-center justify-between gap-2 border border-brand/20 bg-brand/5 rounded-xl p-3">
+            <div className="text-xs text-gray-600">
+              依設定頁的富邦規則自動配發<br />
+              <span className="font-mono tracking-wider text-gray-800">{fubonNext}</span>
+            </div>
+            <button type="button" onClick={auto} disabled={saving} className="btn-primary text-sm whitespace-nowrap disabled:opacity-60">自動配發</button>
+          </div>
+        )}
         {bank === 'OTHER' && (
           <div className="flex gap-2">
             <label className="block flex-1">

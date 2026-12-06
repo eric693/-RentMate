@@ -128,6 +128,7 @@ export default function Settings() {
           </div>
 
           <BankInfoCard />
+          <FubonVaCard />
 
           {/* Landlord LINE Binding */}
           <div className="card">
@@ -295,6 +296,109 @@ function BankInfoCard() {
         <button onClick={save} disabled={value.trim() === saved} className="btn-primary text-sm disabled:opacity-50">儲存</button>
         {msg && <span className="text-xs text-green-600">{msg}</span>}
       </div>
+    </div>
+  );
+}
+
+// 富邦虛擬帳號規則：銀行簽約後給的企業代號、長度、檢查碼算法。
+// 填好後合約頁可一鍵配發虛擬帳號，手動填入的富邦帳號也會依此檢查。
+interface VaConfig { prefix: string; length: number; checkMethod: string; weights: string; nextSerial: number; serialDigits: number; next: string | null }
+
+function FubonVaCard() {
+  const [cfg, setCfg] = useState<VaConfig | null>(null);
+  const [form, setForm] = useState({ prefix: '', length: '14', checkMethod: 'NONE', weights: '', nextSerial: '' });
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [open, setOpen] = useState(false);
+
+  function load(c: VaConfig | null) {
+    setCfg(c);
+    if (c) setForm({ prefix: c.prefix, length: String(c.length), checkMethod: c.checkMethod, weights: c.weights, nextSerial: '' });
+  }
+  useEffect(() => {
+    api.get('/settings/va-config/fubon').then((r) => load(r.data)).catch(() => {});
+  }, []);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setErr('');
+    try {
+      const { data } = await api.put('/settings/va-config/fubon', { ...form, length: Number(form.length) });
+      load(data);
+      setOpen(false);
+      setMsg('已儲存');
+      setTimeout(() => setMsg(''), 2500);
+    } catch (e: any) {
+      setErr(e.response?.data?.error ?? '儲存失敗');
+    }
+  }
+  async function remove() {
+    if (!confirm('移除富邦虛擬帳號規則？已配發給合約的帳號不受影響。')) return;
+    await api.delete('/settings/va-config/fubon');
+    setCfg(null);
+    setForm({ prefix: '', length: '14', checkMethod: 'NONE', weights: '', nextSerial: '' });
+  }
+
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
+
+  return (
+    <div className="card">
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold text-gray-700">富邦虛擬帳號規則</h2>
+        {msg && <span className="text-xs text-green-600">{msg}</span>}
+      </div>
+      <p className="text-xs text-gray-400 mt-0.5 mb-3">
+        向台北富邦申請「虛擬帳號代收」後，依銀行給的規格文件填入。設定後合約頁可「自動配發」每位租客專屬的虛擬帳號，手動輸入的富邦帳號也會檢查格式，避免抄錯被退匯。
+      </p>
+      {cfg && !open ? (
+        <div className="text-sm space-y-1">
+          <div className="text-gray-600">企業代號 <span className="font-mono">{cfg.prefix}</span>・共 {cfg.length} 碼・檢查碼 {cfg.checkMethod === 'NONE' ? '無' : `${cfg.checkMethod}（權數 ${cfg.weights}）`}</div>
+          <div className="text-gray-600">下一個配發：<span className="font-mono tracking-wider">{cfg.next ?? '流水號已用完'}</span></div>
+          <div className="flex gap-2 pt-2">
+            <button onClick={() => setOpen(true)} className="btn-secondary text-sm">修改</button>
+            <button onClick={remove} className="text-sm px-3 py-2 border border-red-100 text-red-500 rounded-xl hover:bg-red-50">移除</button>
+          </div>
+        </div>
+      ) : !open ? (
+        <button onClick={() => setOpen(true)} className="btn-primary text-sm">設定規則</button>
+      ) : (
+        <form onSubmit={save} className="space-y-3">
+          <div className="flex gap-2">
+            <label className="block flex-1">
+              <span className="text-xs text-gray-500">企業代號（帳號開頭）</span>
+              <input className="input mt-1 font-mono" inputMode="numeric" value={form.prefix} onChange={(e) => setForm({ ...form, prefix: e.target.value.replace(/\D/g, '') })} required />
+            </label>
+            <label className="block w-28">
+              <span className="text-xs text-gray-500">帳號總長度</span>
+              <input className="input mt-1" type="number" min={10} max={16} value={form.length} onChange={set('length')} required />
+            </label>
+          </div>
+          <label className="block">
+            <span className="text-xs text-gray-500">檢查碼算法</span>
+            <select className="input mt-1" value={form.checkMethod} onChange={set('checkMethod')}>
+              <option value="NONE">無檢查碼</option>
+              <option value="MOD10">加權總和 ÷ 10 取餘數</option>
+              <option value="MOD10C">10 − （加權總和 ÷ 10 的餘數），取個位數</option>
+            </select>
+          </label>
+          {form.checkMethod !== 'NONE' && (
+            <label className="block">
+              <span className="text-xs text-gray-500">權數（由左至右，逗號分隔，不足會循環）</span>
+              <input className="input mt-1 font-mono" value={form.weights} onChange={set('weights')} placeholder="例：1,3,7,1,3,7" required />
+            </label>
+          )}
+          <label className="block">
+            <span className="text-xs text-gray-500">下一個流水號（選填；之前已用過一些號碼才需要填）</span>
+            <input className="input mt-1" type="number" min={0} value={form.nextSerial} onChange={set('nextSerial')} placeholder={cfg ? String(cfg.nextSerial) : '1'} />
+          </label>
+          <p className="text-xs text-gray-400">算法或權數不確定時請先問富邦窗口；選錯會配出銀行不收的帳號。若銀行規格不是這兩種算法，請選「無檢查碼」並在合約頁手動填入銀行給的帳號。</p>
+          {err && <p className="text-sm text-red-500">{err}</p>}
+          <div className="flex gap-2">
+            <button type="button" onClick={() => { setOpen(false); setErr(''); load(cfg); }} className="btn-secondary flex-1">取消</button>
+            <button type="submit" className="btn-primary flex-1">儲存</button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

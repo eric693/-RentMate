@@ -4,6 +4,7 @@ import { prisma } from '../app';
 import { reconcilePayment } from './paymentService';
 import { sendLandlordMessage } from './lineService';
 import { applyTransferReport } from '../controllers/transferReportController';
+import { getRule, validateAccount } from './bankVaService';
 
 // 匯入銀行交易明細（富邦／玉山網銀匯出的 Excel 或 CSV）自動銷帳：
 //   1. 明細裡出現某合約的虛擬帳號 → 銷到該合約最早未繳的租金單（自動對帳核心）
@@ -127,6 +128,7 @@ export async function importStatement(userId: string, rows: string[][], headerRo
   const seen = new Map<string, number>();
   const results: ImportRowResult[] = [];
   const provider = `IMPORT_${bank}`;
+  const rule = bank === 'OTHER' ? null : await getRule(userId, bank);
 
   for (let i = headerRow + 1; i < rows.length; i++) {
     const r = rows[i];
@@ -179,7 +181,8 @@ export async function importStatement(userId: string, rows: string[][], headerRo
       }
     }
 
-    // 3. 未匹配 → 對帳中心
+    // 3. 未匹配 → 對帳中心（明細裡有符合房東規則、但還沒設定到合約的虛擬帳號就提示）
+    const orphanVa = rule ? digits.find((d) => !validateAccount(rule, d)) : undefined;
     await prisma.payment.create({
       data: {
         userId,
@@ -190,10 +193,10 @@ export async function importStatement(userId: string, rows: string[][], headerRo
         payerName: payerName ?? (text.slice(0, 60) || null),
         status: 'UNMATCHED',
         rawPayload: raw as any,
-        note: text.slice(0, 200) || null,
+        note: (orphanVa ? `虛擬帳號 ${orphanVa} 尚未設定到合約｜` : '') + text.slice(0, 180) || null,
       },
     });
-    results.push({ ...out, result: 'UNMATCHED', detail: '到對帳中心看建議並手動銷帳' });
+    results.push({ ...out, result: 'UNMATCHED', detail: orphanVa ? `虛擬帳號 ${orphanVa} 還沒設定到任何合約，到對帳中心手動銷帳` : '到對帳中心看建議並手動銷帳' });
   }
 
   const count = (k: ImportRowResult['result']) => results.filter((r) => r.result === k).length;

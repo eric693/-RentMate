@@ -6,6 +6,7 @@ import {
 import api from '../api/client';
 import HowTo from '../components/HowTo';
 import SearchBox, { matches } from '../components/SearchBox';
+import Listing591Kit from '../components/Listing591Kit';
 
 interface ListingRecord {
   id: string;
@@ -68,6 +69,7 @@ export default function Listings() {
   const [toast, setToast] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [listFilter, setListFilter] = useState<'ALL' | 'LISTED' | 'UNLISTED'>('ALL');
+  const [kitUnit, setKitUnit] = useState<string | null>(null);
 
   useEffect(() => { fetchUnits(); }, []);
 
@@ -132,6 +134,14 @@ export default function Listings() {
       </div>
 
       <HowTo module="listings" />
+
+      {kitUnit && (
+        <Listing591Kit
+          unitId={kitUnit}
+          onClose={() => { setKitUnit(null); fetchUnits(); }}
+          onListed={() => { setKitUnit(null); fetchUnits(); showToast('已記錄 591 刊登'); }}
+        />
+      )}
 
       {units.length > 0 && (
         <div className="flex items-center gap-2 mb-4 flex-wrap">
@@ -233,6 +243,12 @@ export default function Listings() {
                       className="flex items-center gap-1.5 text-xs border border-brand/30 rounded-lg px-3 py-1.5 text-brand hover:bg-brand/5 transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />新增刊登
+                    </button>
+                    <button
+                      onClick={() => setKitUnit(unit.id)}
+                      className="flex items-center gap-1.5 text-xs border border-red-200 rounded-lg px-3 py-1.5 text-red-600 hover:bg-red-50 transition-colors"
+                    >
+                      <Tag className="w-3.5 h-3.5" />591 刊登包
                     </button>
                     <button
                       onClick={() => setExpanded(isOpen ? null : unit.id)}

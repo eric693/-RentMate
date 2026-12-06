@@ -85,6 +85,10 @@ router.put('/settings/bank-info', auth_1.requireAuth, transferReportController_1
 router.get('/contracts/:id/bank-account', auth_1.requireAuth, billingController_1.getBankAccount);
 router.put('/contracts/:id/bank-account', auth_1.requireAuth, billingController_1.setBankAccount);
 router.delete('/contracts/:id/bank-account', auth_1.requireAuth, billingController_1.removeBankAccount);
+router.post('/contracts/:id/bank-account/auto', auth_1.requireAuth, billingController_1.autoBankAccount);
+router.get('/settings/va-config/:bank', auth_1.requireAuth, billingController_1.getVaConfig);
+router.put('/settings/va-config/:bank', auth_1.requireAuth, billingController_1.setVaConfig);
+router.delete('/settings/va-config/:bank', auth_1.requireAuth, billingController_1.removeVaConfig);
 router.get('/contracts/:id/statement', auth_1.requireAuth, billingController_1.previewStatement);
 router.post('/contracts/:id/statement/send', auth_1.requireAuth, billingController_1.sendStatement);
 router.post('/statements/send-all', auth_1.requireAuth, billingController_1.sendAllStatements);
@@ -170,6 +174,10 @@ router.post('/ai/draft-clauses', auth_1.requireAuth, aiController_1.draftClauses
 // Listings (vacant units)
 router.get('/listings/vacant', auth_1.requireAuth, listingController_1.getVacantUnits);
 router.post('/listings/units/:unitId', auth_1.requireAuth, listingController_1.addListing);
+router.get('/listings/units/:unitId/kit', auth_1.requireAuth, listingController_1.getListingKit);
+router.put('/listings/units/:unitId/kit', auth_1.requireAuth, listingController_1.saveListingKit);
+router.post('/listings/units/:unitId/photos', auth_1.requireAuth, listingController_1.addListingPhoto);
+router.delete('/listings/units/:unitId/photos', auth_1.requireAuth, listingController_1.removeListingPhoto);
 router.put('/listings/:id', auth_1.requireAuth, listingController_1.updateListing);
 router.delete('/listings/:id', auth_1.requireAuth, listingController_1.deleteListing);
 // Payments / 金流自動對帳

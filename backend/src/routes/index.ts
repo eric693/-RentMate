@@ -27,7 +27,7 @@ import { getUnits, createUnit, updateUnit, deleteUnit } from '../controllers/uni
 import { getTenants, createTenant, updateTenant, deleteTenant, generateTenantBindingCode } from '../controllers/tenantController';
 import { getContracts, createContract, updateContract, generateSignInvite, getContractByToken, signContractByToken } from '../controllers/contractController';
 import { getDepositRefund, upsertDepositRefund, confirmRefund, notifyTenantRefund } from '../controllers/depositRefundController';
-import { getVacantUnits, addListing, updateListing, deleteListing } from '../controllers/listingController';
+import { getVacantUnits, addListing, updateListing, deleteListing, getListingKit, saveListingKit, addListingPhoto, removeListingPhoto } from '../controllers/listingController';
 import { getReminderSettings, updateReminderSettings, triggerReminders } from '../controllers/reminderController';
 import { getRentRecords, confirmPayment, markOverdue, sendReminder } from '../controllers/rentController';
 import { getMaintenanceRequests, createMaintenanceRequest, updateMaintenanceRequest } from '../controllers/maintenanceController';
@@ -60,7 +60,7 @@ import {
   listTransferReports, confirmTransferReport, rejectTransferReport,
 } from '../controllers/transferReportController';
 import {
-  getBankAccount, setBankAccount, removeBankAccount, previewStatement, sendStatement, sendAllStatements,
+  getBankAccount, setBankAccount, removeBankAccount, autoBankAccount, getVaConfig, setVaConfig, removeVaConfig, previewStatement, sendStatement, sendAllStatements,
   previewImport, runImport,
 } from '../controllers/billingController';
 import {
@@ -123,6 +123,10 @@ router.put('/settings/bank-info', requireAuth, updateBankInfo);
 router.get('/contracts/:id/bank-account', requireAuth, getBankAccount);
 router.put('/contracts/:id/bank-account', requireAuth, setBankAccount);
 router.delete('/contracts/:id/bank-account', requireAuth, removeBankAccount);
+router.post('/contracts/:id/bank-account/auto', requireAuth, autoBankAccount);
+router.get('/settings/va-config/:bank', requireAuth, getVaConfig);
+router.put('/settings/va-config/:bank', requireAuth, setVaConfig);
+router.delete('/settings/va-config/:bank', requireAuth, removeVaConfig);
 router.get('/contracts/:id/statement', requireAuth, previewStatement);
 router.post('/contracts/:id/statement/send', requireAuth, sendStatement);
 router.post('/statements/send-all', requireAuth, sendAllStatements);
@@ -223,6 +227,10 @@ router.post('/ai/draft-clauses', requireAuth, draftClauses);
 // Listings (vacant units)
 router.get('/listings/vacant', requireAuth, getVacantUnits);
 router.post('/listings/units/:unitId', requireAuth, addListing);
+router.get('/listings/units/:unitId/kit', requireAuth, getListingKit);
+router.put('/listings/units/:unitId/kit', requireAuth, saveListingKit);
+router.post('/listings/units/:unitId/photos', requireAuth, addListingPhoto);
+router.delete('/listings/units/:unitId/photos', requireAuth, removeListingPhoto);
 router.put('/listings/:id', requireAuth, updateListing);
 router.delete('/listings/:id', requireAuth, deleteListing);
 

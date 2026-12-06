@@ -4,6 +4,7 @@ import { prisma } from '../app';
 import { BANKS, buildStatement, realVirtualAccount } from '../services/statementService';
 import { sendTenantMessage } from '../services/lineService';
 import { readSheet, guessMapping, importStatement } from '../services/bankImportService';
+import { VA_BANKS, allocateAccount, buildAccount, getRule, normalizeRule, serialDigits, toRule, validateAccount } from '../services/bankVaService';
 
 async function ownContract(id: string, userId: string) {
   return prisma.contract.findFirst({ where: { id, unit: { property: { userId } } } });
@@ -44,6 +45,13 @@ export async function setBankAccount(req: AuthRequest, res: Response) {
     res.status(400).json({ error: '請選擇銀行' });
     return;
   }
+  // 房東設定過銀行的帳號規則 → 檢查企業代號、長度、檢查碼，避免抄錯帳號害租客被退匯
+  const rule = BANKS[bank] ? await getRule(req.userId!, bank) : null;
+  const ruleErr = rule && validateAccount(rule, accountNumber);
+  if (ruleErr) {
+    res.status(400).json({ error: ruleErr });
+    return;
+  }
   const taken = await prisma.virtualAccount.findUnique({ where: { accountNumber } });
   if (taken && taken.contractId !== req.params.id) {
     res.status(409).json({ error: '這個虛擬帳號已經設定在另一份合約上' });
@@ -56,6 +64,93 @@ export async function setBankAccount(req: AuthRequest, res: Response) {
     update: data,
   });
   res.json(va);
+}
+
+/** 依設定頁的帳號規則自動配發（合約已有真實虛擬帳號時不覆蓋） */
+export async function autoBankAccount(req: AuthRequest, res: Response) {
+  const bank = String(req.body.bank ?? '').toUpperCase();
+  if (!(VA_BANKS as readonly string[]).includes(bank)) {
+    res.status(400).json({ error: '這家銀行還不支援自動配發' });
+    return;
+  }
+  if (!(await ownContract(req.params.id, req.userId!))) {
+    res.status(404).json({ error: '找不到合約' });
+    return;
+  }
+  if (!(await getRule(req.userId!, bank))) {
+    res.status(400).json({ error: '請先到「設定 → 收款帳戶」填寫富邦虛擬帳號規則' });
+    return;
+  }
+  if (await realVirtualAccount(req.params.id)) {
+    res.status(409).json({ error: '這份合約已經有虛擬帳號了，要換號請先移除' });
+    return;
+  }
+  try {
+    res.json(await allocateAccount(req.userId!, bank, req.params.id));
+  } catch (e: any) {
+    res.status(400).json({ error: e?.message ?? '配發失敗' });
+  }
+}
+
+// ── 銀行虛擬帳號規則（設定頁）────────────────────────────────
+function vaBank(req: AuthRequest, res: Response): string | null {
+  const bank = String(req.params.bank ?? '').toUpperCase();
+  if ((VA_BANKS as readonly string[]).includes(bank)) return bank;
+  res.status(404).json({ error: '不支援的銀行' });
+  return null;
+}
+
+function describeConfig(c: { prefix: string; length: number; checkMethod: string; weights: string; nextSerial: number } | null) {
+  if (!c) return null;
+  const rule = toRule(c);
+  let next: string | null = null;
+  try { next = buildAccount(rule, c.nextSerial); } catch { /* 流水號用完 */ }
+  return { prefix: c.prefix, length: c.length, checkMethod: c.checkMethod, weights: c.weights, nextSerial: c.nextSerial, serialDigits: serialDigits(rule), next };
+}
+
+export async function getVaConfig(req: AuthRequest, res: Response) {
+  const bank = vaBank(req, res);
+  if (!bank) return;
+  const c = await prisma.bankVaConfig.findUnique({ where: { userId_bank: { userId: req.userId!, bank } } });
+  res.json(describeConfig(c));
+}
+
+export async function setVaConfig(req: AuthRequest, res: Response) {
+  const bank = vaBank(req, res);
+  if (!bank) return;
+  let rule;
+  try {
+    rule = normalizeRule(req.body);
+  } catch (e: any) {
+    res.status(400).json({ error: e.message });
+    return;
+  }
+  const other = await prisma.bankVaConfig.findUnique({ where: { bank_prefix: { bank, prefix: rule.prefix } } });
+  if (other && other.userId !== req.userId) {
+    res.status(409).json({ error: '這個企業代號已被其他帳號使用，請確認是否填錯' });
+    return;
+  }
+  // 起始流水號：選填，例如之前已在銀行端用過一些號碼
+  const startRaw = req.body.nextSerial;
+  const start = startRaw === undefined || startRaw === null || startRaw === '' ? undefined : Number(startRaw);
+  if (start !== undefined && (!Number.isInteger(start) || start < 0 || String(start).length > serialDigits(rule))) {
+    res.status(400).json({ error: `下一個流水號請填 0～${'9'.repeat(serialDigits(rule))} 的整數` });
+    return;
+  }
+  const data = { prefix: rule.prefix, length: rule.length, checkMethod: rule.checkMethod, weights: rule.weights.join(',') };
+  const c = await prisma.bankVaConfig.upsert({
+    where: { userId_bank: { userId: req.userId!, bank } },
+    create: { userId: req.userId!, bank, ...data, nextSerial: start ?? 1 },
+    update: { ...data, ...(start !== undefined ? { nextSerial: start } : {}) },
+  });
+  res.json(describeConfig(c));
+}
+
+export async function removeVaConfig(req: AuthRequest, res: Response) {
+  const bank = vaBank(req, res);
+  if (!bank) return;
+  await prisma.bankVaConfig.deleteMany({ where: { userId: req.userId!, bank } });
+  res.json({ ok: true });
 }
 
 export async function removeBankAccount(req: AuthRequest, res: Response) {

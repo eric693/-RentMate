@@ -13,28 +13,29 @@ enum UserRole {
 }
 
 model User {
-  id          String   @id @default(cuid())
-  email       String   @unique // 登入帳號（可為 Email 或自訂帳號名稱）
+  id          String    @id @default(cuid())
+  email       String    @unique // 登入帳號（可為 Email 或自訂帳號名稱）
   password    String
   name        String
-  role        UserRole @default(ADMIN)
-  ownerId     String?  // STAFF：所屬管理員 id；ADMIN：null
-  permissions String[] @default([]) // STAFF 可進入的模組鍵；ADMIN 不受限
-  active      Boolean  @default(true) // 停用後無法登入
+  role        UserRole  @default(ADMIN)
+  ownerId     String? // STAFF：所屬管理員 id；ADMIN：null
+  permissions String[]  @default([]) // STAFF 可進入的模組鍵；ADMIN 不受限
+  active      Boolean   @default(true) // 停用後無法登入
   lastLoginAt DateTime?
-  bankInfo    String?  // 收款帳戶（顯示在租客付款連結頁），例：台新 812 / 帳號 / 戶名
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  bankInfo    String? // 收款帳戶（顯示在租客付款連結頁），例：台新 812 / 帳號 / 戶名
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   owner User?  @relation("OwnerStaff", fields: [ownerId], references: [id], onDelete: Cascade)
   staff User[] @relation("OwnerStaff")
 
-  properties       Property[]
-  tenants          Tenant[]
-  lineBinding      LineBinding?
-  reminderSetting  ReminderSetting?
+  properties        Property[]
+  tenants           Tenant[]
+  lineBinding       LineBinding?
+  reminderSetting   ReminderSetting?
   notificationRules NotificationRule[]
   contractTemplates ContractTemplate[]
+  bankVaConfigs     BankVaConfig[]
 }
 
 model Property {
@@ -42,7 +43,7 @@ model Property {
   userId        String
   name          String
   address       String
-  district      String?  // 行政區（租金行情分群用，未填則由 address 推斷）
+  district      String? // 行政區（租金行情分群用，未填則由 address 推斷）
   description   String?
   purchasePrice Decimal? @db.Decimal(14, 2)
   createdAt     DateTime @default(now())
@@ -62,15 +63,16 @@ model Unit {
   monthlyRent Decimal    @db.Decimal(10, 2)
   status      UnitStatus @default(VACANT)
   areaPing    Decimal?   @db.Decimal(6, 2) // 坪數（水電分攤、租金行情用）
-  occupants   Int?       // 居住人數（水電分攤人頭法用）
+  occupants   Int? // 居住人數（水電分攤人頭法用）
   description String?
+  listingInfo Json? // 刊登資料（591 刊登包：類型、格局、押金、管理費、設備、規定、照片…）
   createdAt   DateTime   @default(now())
 
   // 預付電表（儲值制）。prepaidEnabled=false 時整組欄位不參與任何計算與告警。
-  prepaidEnabled   Boolean   @default(false)
-  prepaidBalance   Decimal   @default(0) @db.Decimal(10, 2) // 目前餘額（元）
-  prepaidUnitPrice Decimal?  @db.Decimal(6, 2)              // 每度電價，登錄度數時換算金額用
-  prepaidLowAlertedAt DateTime?                             // 上次發出低餘額告警的時間，儲值回門檻以上會清空
+  prepaidEnabled      Boolean   @default(false)
+  prepaidBalance      Decimal   @default(0) @db.Decimal(10, 2) // 目前餘額（元）
+  prepaidUnitPrice    Decimal?  @db.Decimal(6, 2) // 每度電價，登錄度數時換算金額用
+  prepaidLowAlertedAt DateTime? // 上次發出低餘額告警的時間，儲值回門檻以上會清空
 
   property            Property             @relation(fields: [propertyId], references: [id])
   contracts           Contract[]
@@ -87,22 +89,22 @@ enum UnitStatus {
 }
 
 model Tenant {
-  id               String    @id @default(cuid())
-  userId           String
-  name             String
-  phone            String
-  email            String?
-  idNumber         String?
-  emergencyContact String?
-  lineUserId       String?   @unique
-  lineDisplayName  String?
-  lineBindingCode  String?
+  id                    String    @id @default(cuid())
+  userId                String
+  name                  String
+  phone                 String
+  email                 String?
+  idNumber              String?
+  emergencyContact      String?
+  lineUserId            String?   @unique
+  lineDisplayName       String?
+  lineBindingCode       String?
   lineBindingCodeExpiry DateTime?
-  lineBoundAt      DateTime?
-  payToken         String?   @unique // 租客專屬付款連結 /pay/:token（免登入回報轉帳）
-  createdAt        DateTime  @default(now())
+  lineBoundAt           DateTime?
+  payToken              String?   @unique // 租客專屬付款連結 /pay/:token（免登入回報轉帳）
+  createdAt             DateTime  @default(now())
 
-  user                User                 @relation(fields: [userId], references: [id])
+  user                User                  @relation(fields: [userId], references: [id])
   contracts           Contract[]
   maintenanceRequests MaintenanceRequest[]
   creditSnapshot      TenantCreditSnapshot?
@@ -148,7 +150,7 @@ model DepositRefund {
   id              String              @id @default(cuid())
   contractId      String              @unique
   depositAmount   Decimal             @db.Decimal(10, 2)
-  totalDeductions Decimal             @db.Decimal(10, 2) @default(0)
+  totalDeductions Decimal             @default(0) @db.Decimal(10, 2)
   refundAmount    Decimal             @db.Decimal(10, 2)
   status          DepositRefundStatus @default(PENDING)
   refundDate      DateTime?
@@ -162,11 +164,11 @@ model DepositRefund {
 }
 
 model DepositDeduction {
-  id              String   @id @default(cuid())
+  id              String  @id @default(cuid())
   depositRefundId String
   description     String
-  amount          Decimal  @db.Decimal(10, 2)
-  category        String   @default("OTHER")
+  amount          Decimal @db.Decimal(10, 2)
+  category        String  @default("OTHER")
 
   depositRefund DepositRefund @relation(fields: [depositRefundId], references: [id], onDelete: Cascade)
 }
@@ -197,24 +199,24 @@ model RentRecord {
   notes         String?
   createdAt     DateTime   @default(now())
 
-  contract      Contract      @relation(fields: [contractId], references: [id])
-  reminderLogs  ReminderLog[]
-  payments      Payment[]
+  contract        Contract         @relation(fields: [contractId], references: [id])
+  reminderLogs    ReminderLog[]
+  payments        Payment[]
   transferReports TransferReport[]
 
   @@unique([contractId, year, month])
 }
 
 model ReminderSetting {
-  id               String   @id @default(cuid())
-  userId           String   @unique
-  enabled          Boolean  @default(true)
-  daysBefore       Int      @default(3)
-  remindOnDue      Boolean  @default(true)
-  overdueEnabled   Boolean  @default(true)
-  overdueInterval  Int      @default(3)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  enabled         Boolean  @default(true)
+  daysBefore      Int      @default(3)
+  remindOnDue     Boolean  @default(true)
+  overdueEnabled  Boolean  @default(true)
+  overdueInterval Int      @default(3)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id])
 }
@@ -239,22 +241,22 @@ enum RentStatus {
 }
 
 model MaintenanceRequest {
-  id          String              @id @default(cuid())
-  unitId      String
-  tenantId    String?
-  title       String
-  description String
-  priority    MaintenancePriority @default(MEDIUM)
-  status      MaintenanceStatus   @default(PENDING)
-  reportedAt  DateTime            @default(now())
-  resolvedAt  DateTime?
-  cost        Decimal?            @db.Decimal(10, 2)
-  notes       String?
-  photos      String[]            @default([])
-  category    String?
-  aiClassified Boolean            @default(false)
-  aiAnalysis  Json?               // { responsibility, costMin, costMax, reasoning, tips }
-  source      String              @default("LANDLORD") // LANDLORD | TENANT
+  id           String              @id @default(cuid())
+  unitId       String
+  tenantId     String?
+  title        String
+  description  String
+  priority     MaintenancePriority @default(MEDIUM)
+  status       MaintenanceStatus   @default(PENDING)
+  reportedAt   DateTime            @default(now())
+  resolvedAt   DateTime?
+  cost         Decimal?            @db.Decimal(10, 2)
+  notes        String?
+  photos       String[]            @default([])
+  category     String?
+  aiClassified Boolean             @default(false)
+  aiAnalysis   Json? // { responsibility, costMin, costMax, reasoning, tips }
+  source       String              @default("LANDLORD") // LANDLORD | TENANT
 
   unit   Unit    @relation(fields: [unitId], references: [id])
   tenant Tenant? @relation(fields: [tenantId], references: [id])
@@ -300,26 +302,26 @@ enum ExpenseCategory {
 }
 
 model ListingRecord {
-  id          String   @id @default(cuid())
-  unitId      String
-  platform    String
-  listedAt    DateTime @default(now())
-  expiresAt   DateTime?
-  url         String?
-  status      String   @default("ACTIVE")
-  notes       String?
+  id        String    @id @default(cuid())
+  unitId    String
+  platform  String
+  listedAt  DateTime  @default(now())
+  expiresAt DateTime?
+  url       String?
+  status    String    @default("ACTIVE")
+  notes     String?
 
   unit Unit @relation(fields: [unitId], references: [id], onDelete: Cascade)
 }
 
 model LineBinding {
-  id                  String    @id @default(cuid())
-  userId              String    @unique
-  lineUserId          String    @unique
-  displayName         String?
-  bindingCode         String?
-  bindingCodeExpiry   DateTime?
-  boundAt             DateTime  @default(now())
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  lineUserId        String    @unique
+  displayName       String?
+  bindingCode       String?
+  bindingCodeExpiry DateTime?
+  boundAt           DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id])
 }
@@ -329,7 +331,7 @@ model VirtualAccount {
   id            String   @id @default(cuid())
   contractId    String   @unique
   provider      String   @default("SANDBOX") // SANDBOX（系統模擬）| FUBON | ESUN | OTHER（銀行配發，管理員填入）
-  bankName      String?  // 顯示用，例：台北富邦銀行
+  bankName      String? // 顯示用，例：台北富邦銀行
   bankCode      String   @default("000")
   accountNumber String   @unique
   createdAt     DateTime @default(now())
@@ -338,9 +340,27 @@ model VirtualAccount {
   payments Payment[]
 }
 
+// 銀行配發給房東的虛擬帳號規則（企業代號／長度／檢查碼），用來自動配發與檢查合約虛擬帳號
+model BankVaConfig {
+  id          String   @id @default(cuid())
+  userId      String
+  bank        String // FUBON
+  prefix      String // 企業代號（帳號開頭）
+  length      Int // 帳號總長度（含檢查碼）
+  checkMethod String   @default("NONE") // NONE | MOD10 | MOD10C
+  weights     String   @default("") // 檢查碼權數，逗號分隔，由左至右套用（不足循環）
+  nextSerial  Int      @default(1)
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, bank])
+  @@unique([bank, prefix])
+}
+
 model Payment {
   id               String        @id @default(cuid())
-  userId           String?       // 房東（擁有者）id：匯入對帳單的入帳一定有；舊資料／webhook 孤兒可能為 null
+  userId           String? // 房東（擁有者）id：匯入對帳單的入帳一定有；舊資料／webhook 孤兒可能為 null
   contractId       String?
   rentRecordId     String?
   virtualAccountId String?
@@ -363,10 +383,10 @@ model Payment {
 }
 
 enum PaymentStatus {
-  PENDING   // 已收到入帳但尚未處理
-  MATCHED   // 已自動對帳銷帳
+  PENDING // 已收到入帳但尚未處理
+  MATCHED // 已自動對帳銷帳
   UNMATCHED // 無法自動匹配，需人工處理
-  MANUAL    // 人工指定銷帳
+  MANUAL // 人工指定銷帳
 }
 
 // ── 點交相冊：搬入/搬出狀況存證，連動押金扣款 ──────────────────────
@@ -395,9 +415,9 @@ enum HandoverType {
 }
 
 enum HandoverStatus {
-  DRAFT          // 房東建立中
+  DRAFT // 房東建立中
   PENDING_TENANT // 待租客確認
-  CONFIRMED      // 雙方已確認
+  CONFIRMED // 雙方已確認
 }
 
 // ── 水電費分攤：一張總單拆給多間房 ────────────────────────────────
@@ -422,7 +442,7 @@ model UtilityAllocation {
   unitId        String
   amount        Decimal  @db.Decimal(10, 2)
   basis         Decimal? @db.Decimal(10, 2) // 分攤依據值（用量/坪數/人頭）
-  billed        Boolean  @default(false)    // 是否已開帳給租客
+  billed        Boolean  @default(false) // 是否已開帳給租客
 
   utilityBill UtilityBill @relation(fields: [utilityBillId], references: [id], onDelete: Cascade)
   unit        Unit        @relation(fields: [unitId], references: [id])
@@ -430,26 +450,25 @@ model UtilityAllocation {
 
 // ── 租客信用分快照（依繳租紀錄計算，跨房東以身分證字號聚合）──────────
 model TenantCreditSnapshot {
-  id           String   @id @default(cuid())
-  tenantId     String   @unique
-  score        Int      // 300-850
-  grade        String   // A+ A B C D
-  onTimeRate   Float    // 準時繳納比例 0-1
-  avgDelayDays Float    // 平均逾期天數
-  totalRecords Int      // 納入計算的繳租筆數
-  crossLandlord Boolean @default(false) // 是否含跨房東歷史
-  computedAt   DateTime @default(now())
+  id            String   @id @default(cuid())
+  tenantId      String   @unique
+  score         Int // 300-850
+  grade         String // A+ A B C D
+  onTimeRate    Float // 準時繳納比例 0-1
+  avgDelayDays  Float // 平均逾期天數
+  totalRecords  Int // 納入計算的繳租筆數
+  crossLandlord Boolean  @default(false) // 是否含跨房東歷史
+  computedAt    DateTime @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
-
 
 // ── 預付電表流水帳 ────────────────────────────────────────────────
 // 每筆儲值／用電／調整都留一筆，balanceAfter 存當下餘額，供對帳與用量預估。
 
 enum PrepaidRecordType {
-  TOPUP  // 儲值
-  USAGE  // 用電扣款
+  TOPUP // 儲值
+  USAGE // 用電扣款
   ADJUST // 人工調整
 }
 
@@ -473,12 +492,12 @@ model PrepaidRecord {
 // 排程器每分鐘掃一次，比對 hour/minute 與 lastRunAt 判斷該不該跑。
 
 enum NotificationKind {
-  RENT_GENERATE   // 每月產生租金單
-  RENT_DUE        // 租金到期前／當天提醒（租客）
-  RENT_OVERDUE    // 逾期催繳（租客）
-  OVERDUE_DIGEST  // 逾期彙整（房東）
+  RENT_GENERATE // 每月產生租金單
+  RENT_DUE // 租金到期前／當天提醒（租客）
+  RENT_OVERDUE // 逾期催繳（租客）
+  OVERDUE_DIGEST // 逾期彙整（房東）
   CONTRACT_EXPIRY // 合約到期提醒（房東＋租客）
-  PREPAID_LOW     // 預付電費餘額不足告警
+  PREPAID_LOW // 預付電費餘額不足告警
 }
 
 model NotificationRule {
@@ -486,13 +505,13 @@ model NotificationRule {
   userId       String
   kind         NotificationKind
   enabled      Boolean          @default(true)
-  hour         Int              @default(9)  // 執行時間（台北時間）
+  hour         Int              @default(9) // 執行時間（台北時間）
   minute       Int              @default(0)
   daysBefore   Int[]            @default([]) // 提前幾天，可多個（合約到期用 30/14/7）
-  intervalDays Int?                          // 重發間隔（逾期催繳用）
-  dayOfMonth   Int?                          // 每月第幾日執行（產生租金單用）
+  intervalDays Int? // 重發間隔（逾期催繳用）
+  dayOfMonth   Int? // 每月第幾日執行（產生租金單用）
   threshold    Decimal?         @db.Decimal(10, 2) // 門檻金額（預付電費餘額用）
-  remindOnDue  Boolean          @default(true)     // 是否在到期當天也發
+  remindOnDue  Boolean          @default(true) // 是否在到期當天也發
   lastRunAt    DateTime?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
@@ -502,7 +521,6 @@ model NotificationRule {
   @@unique([userId, kind])
   @@index([enabled, hour, minute])
 }
-
 
 // 可重複套用的租約書範本。範本內容同樣支援 {{變數}} 佔位。
 model ContractTemplate {
@@ -520,21 +538,21 @@ model ContractTemplate {
 }
 
 enum TransferReportStatus {
-  PENDING   // 租客已回報，等管理員對帳
+  PENDING // 租客已回報，等管理員對帳
   CONFIRMED // 管理員確認入帳（已寫入租金單）
-  REJECTED  // 管理員查無此筆款項
+  REJECTED // 管理員查無此筆款項
 }
 
 // 租客回報「我已轉帳」：管理員對過存摺後確認入帳或退回
 model TransferReport {
   id           String               @id @default(cuid())
-  userId       String               // 房東（擁有者）id
+  userId       String // 房東（擁有者）id
   tenantId     String
   rentRecordId String?
   amount       Decimal              @db.Decimal(10, 2)
   transferDate DateTime
-  last5        String?              // 轉出帳號末五碼
-  screenshot   String?              // /uploads/transfers/...
+  last5        String? // 轉出帳號末五碼
+  screenshot   String? // /uploads/transfers/...
   note         String?
   status       TransferReportStatus @default(PENDING)
   rejectReason String?

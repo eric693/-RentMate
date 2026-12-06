@@ -30,6 +30,7 @@ app.use((0, cors_1.default)({
 app.use(express_1.default.json({ limit: '15mb' }));
 // 靜態服務上傳檔案
 app.use('/uploads', express_1.default.static(exports.UPLOAD_DIR));
+app.use('/api/uploads', express_1.default.static(exports.UPLOAD_DIR)); // 正式站 nginx 只把 /api/ 轉給後端
 app.use('/api', index_1.default);
 app.get('/health', (_req, res) => res.json({ ok: true }));
 // 統一錯誤處理：資料格式錯誤回 400，其餘回 500，都用 JSON 讓前端顯示訊息

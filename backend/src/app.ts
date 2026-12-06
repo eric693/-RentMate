@@ -29,6 +29,7 @@ app.use(express.json({ limit: '15mb' }));
 
 // 靜態服務上傳檔案
 app.use('/uploads', express.static(UPLOAD_DIR));
+app.use('/api/uploads', express.static(UPLOAD_DIR)); // 正式站 nginx 只把 /api/ 轉給後端
 
 app.use('/api', routes);
 

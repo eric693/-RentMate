@@ -47,6 +47,7 @@ const app_1 = require("../app");
 const paymentService_1 = require("./paymentService");
 const lineService_1 = require("./lineService");
 const transferReportController_1 = require("../controllers/transferReportController");
+const bankVaService_1 = require("./bankVaService");
 /** 讀檔：xlsx/xls 直接解析；CSV 先試 UTF-8，亂碼就改用 Big5（台灣銀行常見） */
 function readSheet(base64, filename) {
     const buf = Buffer.from(base64.replace(/^data:[^,]*,/, ''), 'base64');
@@ -149,6 +150,7 @@ async function importStatement(userId, rows, headerRow, map, bank) {
     const seen = new Map();
     const results = [];
     const provider = `IMPORT_${bank}`;
+    const rule = bank === 'OTHER' ? null : await (0, bankVaService_1.getRule)(userId, bank);
     for (let i = headerRow + 1; i < rows.length; i++) {
         const r = rows[i];
         const date = parseDate(r[map.date] ?? '');
@@ -193,7 +195,8 @@ async function importStatement(userId, rows, headerRow, map, bank) {
                 continue;
             }
         }
-        // 3. 未匹配 → 對帳中心
+        // 3. 未匹配 → 對帳中心（明細裡有符合房東規則、但還沒設定到合約的虛擬帳號就提示）
+        const orphanVa = rule ? digits.find((d) => !(0, bankVaService_1.validateAccount)(rule, d)) : undefined;
         await app_1.prisma.payment.create({
             data: {
                 userId,
@@ -204,10 +207,10 @@ async function importStatement(userId, rows, headerRow, map, bank) {
                 payerName: payerName ?? (text.slice(0, 60) || null),
                 status: 'UNMATCHED',
                 rawPayload: raw,
-                note: text.slice(0, 200) || null,
+                note: (orphanVa ? `虛擬帳號 ${orphanVa} 尚未設定到合約｜` : '') + text.slice(0, 180) || null,
             },
         });
-        results.push({ ...out, result: 'UNMATCHED', detail: '到對帳中心看建議並手動銷帳' });
+        results.push({ ...out, result: 'UNMATCHED', detail: orphanVa ? `虛擬帳號 ${orphanVa} 還沒設定到任何合約，到對帳中心手動銷帳` : '到對帳中心看建議並手動銷帳' });
     }
     const count = (k) => results.filter((r) => r.result === k).length;
     const summary = {

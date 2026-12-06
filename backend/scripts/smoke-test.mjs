@@ -175,6 +175,23 @@ async function main() {
   await call('PUT', `/listings/${L}`, { token: T, body: { status: 'CLOSED' } });
   await call('DELETE', `/listings/${L}`, { token: T });
 
+  // ── 591 刊登包 ──
+  const kit = await call('GET', `/listings/units/${U3}/kit`, { token: T });
+  results.push({ ok: kit.data?.saved === false && kit.data?.info?.moveIn === '隨時' && Array.isArray(kit.data?.options?.equipment), method: 'CHECK', path: '591 刊登包預填', status: kit.status, ms: 0, error: '' });
+  const ks = await call('PUT', `/listings/units/${U3}/kit`, { token: T, body: { ...kit.data?.info, kind: '雅房', rooms: 1, equipment: ['冷氣', '亂填'], depositMonths: 99, photos: ['/etc/passwd'] } });
+  results.push({ ok: ks.data?.kind === '雅房' && ks.data?.equipment?.join() === '冷氣' && ks.data?.depositMonths === null && ks.data?.photos?.length === 0, method: 'CHECK', path: '591 刊登包欄位過濾', status: JSON.stringify(ks.data ?? {}).slice(0, 60), ms: 0, error: '' });
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  await call('POST', `/listings/units/${U3}/photos`, { token: T, body: { image: 'not-an-image' }, expect: [400], label: '/listings/units/:id/photos (格式錯)' });
+  const ph = await call('POST', `/listings/units/${U3}/photos`, { token: T, body: { image: png } });
+  const photo = ph.data?.photos?.[0];
+  const served = photo ? await fetch(API + photo).then((r) => r.headers.get('content-type')).catch(() => '') : '';
+  results.push({ ok: !!photo && String(served).startsWith('image/'), method: 'CHECK', path: '591 照片上傳並可經 /api 讀取', status: served || 'none', ms: 0, error: '' });
+  if (photo) {
+    await call('DELETE', `/listings/units/${U3}/photos`, { token: T, body: { path: '/uploads/listings/nope.png' }, expect: [404], label: '/listings/units/:id/photos (不存在)' });
+    const pd = await call('DELETE', `/listings/units/${U3}/photos`, { token: T, body: { path: photo } });
+    results.push({ ok: pd.data?.photos?.length === 0, method: 'CHECK', path: '591 照片刪除', status: pd.status, ms: 0, error: '' });
+  }
+
   // ── 金流對帳 ──
   await call('GET', `/contracts/${C2}/virtual-account`, { token: T });
   await call('POST', '/payments/simulate', { token: T, body: { contractId: C2, amount: 1234 }, expect: [200, 403] });
@@ -259,6 +276,25 @@ async function main() {
   results.push({ ok: !!orphan, method: 'CHECK', path: '未匹配款項出現在對帳中心', status: orphan ? 'found' : 'none', ms: 0, error: '' });
   if (orphan) await call('GET', `/payments/${orphan.id}/suggestions`, { token: T });
   await call('DELETE', `/contracts/${C2}/bank-account`, { token: T });
+
+  // ── 富邦虛擬帳號規則：自動配發＋檢查碼 ──
+  const vaPre = '9' + String(Date.now()).slice(-4);
+  const cd = (body) => String((10 - [...body].reduce((s, d, i) => s + Number(d) * [1, 3, 7][i % 3], 0) % 10) % 10); // MOD10C，權數 1,3,7
+  await call('PUT', '/settings/va-config/fubon', { token: T, body: { prefix: '1', length: 14 }, expect: [400], label: '/settings/va-config/fubon (代號錯)' });
+  await call('PUT', '/settings/va-config/fubon', { token: T, body: { prefix: vaPre, length: 14, checkMethod: 'MOD10C' }, expect: [400], label: '/settings/va-config/fubon (缺權數)' });
+  const vc = await call('PUT', '/settings/va-config/fubon', { token: T, body: { prefix: vaPre, length: 14, checkMethod: 'MOD10C', weights: '1,3,7', nextSerial: 5 } });
+  const body5 = vaPre + '5'.padStart(8, '0');
+  results.push({ ok: vc.data?.next === body5 + cd(body5), method: 'CHECK', path: '富邦規則：下一組帳號與檢查碼', status: vc.data?.next ?? 'none', ms: 0, error: '' });
+  const badCd = body5 + String((Number(cd(body5)) + 1) % 10);
+  await call('PUT', `/contracts/${C1}/bank-account`, { token: T, body: { bank: 'FUBON', accountNumber: badCd }, expect: [400], label: '/contracts/:id/bank-account (檢查碼錯)' });
+  await call('PUT', `/contracts/${C1}/bank-account`, { token: T, body: { bank: 'FUBON', accountNumber: '12345678901234' }, expect: [400], label: '/contracts/:id/bank-account (企業代號不符)' });
+  const au = await call('POST', `/contracts/${C1}/bank-account/auto`, { token: T, body: { bank: 'FUBON' } });
+  results.push({ ok: au.data?.accountNumber === body5 + cd(body5) && au.data?.bankCode === '012', method: 'CHECK', path: '自動配發富邦虛擬帳號', status: au.data?.accountNumber ?? au.status, ms: 0, error: '' });
+  await call('POST', `/contracts/${C1}/bank-account/auto`, { token: T, body: { bank: 'FUBON' }, expect: [409], label: '/contracts/:id/bank-account/auto (已有帳號)' });
+  const vc2 = await call('GET', '/settings/va-config/fubon', { token: T });
+  results.push({ ok: vc2.data?.nextSerial === 6, method: 'CHECK', path: '配發後流水號遞增', status: vc2.data?.nextSerial ?? 'none', ms: 0, error: '' });
+  await call('DELETE', `/contracts/${C1}/bank-account`, { token: T });
+  await call('DELETE', '/settings/va-config/fubon', { token: T });
 
   // ── 報表／分析 ──
   for (const p of ['/calendar', '/collection-workbench', '/finance-overview', '/roi', `/tax-export/precheck?year=${ym.year}`, '/rent-comps', `/units/${U1}/pricing`, '/tenant-credit', `/tenants/${T1}/credit`]) {
