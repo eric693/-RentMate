@@ -53,6 +53,7 @@ export async function getContracts(req: AuthRequest, res: Response) {
       tenant: true,
       rentRecords: { orderBy: { dueDate: 'desc' }, take: 1 },
       depositRefund: { include: { deductions: true } },
+      renewal: { select: { id: true, startDate: true, endDate: true, monthlyRent: true, status: true, signedAt: true, signToken: true } },
     },
     orderBy: { endDate: 'asc' },
   });
@@ -148,8 +149,14 @@ export async function generateSignInvite(req: AuthRequest, res: Response) {
     res.status(400).json({ error: '合約已完成簽署' }); return;
   }
 
-  const token = crypto.randomBytes(24).toString('hex');
-  await prisma.contract.update({ where: { id }, data: { signToken: token } });
+  res.json(await issueSignInvite(id));
+}
+
+/** 產生簽署連結並用 LINE 傳給租客（續約也共用）。reuseToken：沿用既有連結（提醒用） */
+export async function issueSignInvite(id: string, opts: { renewal?: boolean; reuseToken?: boolean; reminder?: boolean } = {}) {
+  const contract = await prisma.contract.findUniqueOrThrow({ where: { id }, include: { unit: { include: { property: true } }, tenant: true } });
+  const token = opts.reuseToken && contract.signToken ? contract.signToken : crypto.randomBytes(24).toString('hex');
+  if (token !== contract.signToken) await prisma.contract.update({ where: { id }, data: { signToken: token } });
 
   const baseUrl = process.env.APP_URL ?? 'http://localhost:6000';
   const signUrl = `${baseUrl}/sign/${token}`;
@@ -160,16 +167,16 @@ export async function generateSignInvite(req: AuthRequest, res: Response) {
 
   let sent = false;
   if (tenant.lineUserId) {
-    const text = `📄 合約簽署邀請\n\n您好 ${tenant.name}，\n房東邀請您簽署 ${propName} ${unitNum} 的租賃合約。\n\n📋 合約期間：${new Date(contract.startDate).toLocaleDateString('zh-TW')} ～ ${new Date(contract.endDate).toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊以下連結完成電子簽署：\n${signUrl}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
+    const text = `📄 ${opts.renewal ? '續約' : '合約'}簽署邀請\n\n您好 ${tenant.name}，\n房東邀請您簽署 ${propName} ${unitNum} 的${opts.renewal ? '續約' : '租賃'}合約。\n\n📋 合約期間：${new Date(contract.startDate).toLocaleDateString('zh-TW')} ～ ${new Date(contract.endDate).toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊以下連結完成電子簽署：\n${signUrl}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
     sent = await sendTenantMessages(tenant.id, [signInviteFlex({
       tenantName: tenant.name, room: `${propName} ${unitNum}`, address: contract.unit.property.address,
       start: contract.startDate, end: contract.endDate, rent: Number(contract.monthlyRent), deposit: Number(contract.depositAmount), url: signUrl,
+      renewal: opts.renewal, reminder: opts.reminder,
     })], text);
   }
   // 重新產生連結 = 重新發送，「已開啟」要從頭算
-  await prisma.contract.update({ where: { id }, data: { documentSentAt: new Date(), signViewedAt: null } });
-
-  res.json({ token, signUrl, sent });
+  if (!opts.reuseToken) await prisma.contract.update({ where: { id }, data: { documentSentAt: new Date(), signViewedAt: null } });
+  return { token, signUrl, sent };
 }
 
 export async function getContractByToken(req: Request, res: Response) {
@@ -275,4 +282,24 @@ export async function getSigning(req: AuthRequest, res: Response) {
     room: `${contract.unit.property.name} ${contract.unit.unitNumber}`,
     tenantName: contract.tenant.name,
   });
+}
+
+// ── 續約（後台）──────────────────────────────────────────────
+export async function renewContractApi(req: AuthRequest, res: Response) {
+  const { renewContract } = await import('../services/renewalService');
+  const b = req.body ?? {};
+  const num = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : Number(v));
+  const r = await renewContract(req.userId!, req.params.id, {
+    monthlyRent: num(b.monthlyRent), months: num(b.months), rentDueDay: num(b.rentDueDay), depositAmount: num(b.depositAmount),
+    sendInvite: b.sendInvite !== false,
+  });
+  if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+  res.status(201).json(r);
+}
+
+export async function declineRenewalApi(req: AuthRequest, res: Response) {
+  const { declineRenewal } = await import('../services/renewalService');
+  const r = await declineRenewal(req.userId!, req.params.id, !!req.body?.notifyTenant, req.authUserId);
+  if (!r.ok) { res.status(400).json({ error: r.error }); return; }
+  res.json(r);
 }

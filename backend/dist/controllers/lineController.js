@@ -47,9 +47,11 @@ exports.getLineSettings = getLineSettings;
 exports.saveLineSettings = saveLineSettings;
 exports.testLineSettings = testLineSettings;
 exports.removeLineSettings = removeLineSettings;
+exports.applyRichMenu = applyRichMenu;
 const line = __importStar(require("@line/bot-sdk"));
 const app_1 = require("../app");
 const lineService_1 = require("../services/lineService");
+const richMenu_1 = require("../services/richMenu");
 const secretBox_1 = require("../services/secretBox");
 const config_1 = require("../config");
 const crypto_1 = __importDefault(require("crypto"));
@@ -240,7 +242,10 @@ async function saveLineSettings(req, res) {
         update: data,
     });
     (0, lineService_1.invalidateChannel)(req.userId);
-    res.json({ ...(await describeLine(req.userId)), webhook: checked.webhook });
+    // 自己的官方帳號：套用租客圖文選單
+    const ch = await (0, lineService_1.channelFor)(req.userId);
+    const richMenu = ch ? await (0, richMenu_1.ensureRichMenu)(ch, true) : null;
+    res.json({ ...(await describeLine(req.userId)), webhook: checked.webhook, richMenu });
 }
 /** 測試：查帳號資訊、Webhook 狀態，並請 LINE 實際打一次 Webhook */
 async function testLineSettings(req, res) {
@@ -275,6 +280,9 @@ async function testLineSettings(req, res) {
         out.quota = { type: q.type, limit: q.value ?? null, used: used.totalUsage };
     }
     catch { /* 部分方案查不到 */ }
+    const ch = await (0, lineService_1.channelFor)(req.userId);
+    if (ch)
+        out.richMenu = await (0, richMenu_1.richMenuStatus)(ch);
     if (cfg) {
         await app_1.prisma.lineChannel.update({ where: { id: cfg.id }, data: { verifiedAt: new Date(), basicId: out.bot.basicId, displayName: out.bot.displayName } });
         (0, lineService_1.invalidateChannel)(req.userId);
@@ -290,4 +298,23 @@ async function removeLineSettings(req, res) {
     await app_1.prisma.lineChannel.deleteMany({ where: { userId: req.userId } });
     (0, lineService_1.invalidateChannel)(req.userId);
     res.json(await describeLine(req.userId));
+}
+/** 套用（或重新套用）租客圖文選單 */
+async function applyRichMenu(req, res) {
+    if (req.role === 'STAFF') {
+        res.status(403).json({ error: '只有管理員可以設定 LINE 官方帳號' });
+        return;
+    }
+    const ch = await (0, lineService_1.channelFor)(req.userId);
+    if (!ch) {
+        res.status(400).json({ error: '尚未設定 LINE 官方帳號' });
+        return;
+    }
+    // 系統預設帳號大家共用：只在不是最新版時才重建
+    const r = await (0, richMenu_1.ensureRichMenu)(ch, !!ch.ownerId);
+    if (!r.ok) {
+        res.status(400).json({ error: `LINE 拒絕套用：${r.error}` });
+        return;
+    }
+    res.json(r);
 }

@@ -62,6 +62,11 @@ export async function confirmPayment(req: AuthRequest, res: Response) {
       notes,
     },
   });
+  // 手動入帳也傳收據（只在這次有新增入帳金額時）
+  if (paid > Number(record.paidAmount ?? 0)) {
+    const { sendRentReceipt } = await import('../services/receiptService');
+    await sendRentReceipt(id, paid - Number(record.paidAmount ?? 0), updated.paidDate ?? new Date()).catch(() => false);
+  }
   res.json(updated);
 }
 

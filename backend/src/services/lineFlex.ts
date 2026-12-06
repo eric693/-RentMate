@@ -26,11 +26,11 @@ export const TONE = {
 } as const;
 export type Tone = keyof typeof TONE;
 
-const txt = (text: string, o: Partial<line.messagingApi.FlexText> = {}): line.messagingApi.FlexText =>
+export const txt = (text: string, o: Partial<line.messagingApi.FlexText> = {}): line.messagingApi.FlexText =>
   ({ type: 'text', text: text || ' ', wrap: true, size: 'sm', color: INK, ...o });
 const box = (layout: 'vertical' | 'horizontal' | 'baseline', contents: FlexComponent[], o: Partial<FlexBox> = {}): FlexBox =>
   ({ type: 'box', layout, contents, ...o });
-const sep = (): line.messagingApi.FlexSeparator => ({ type: 'separator', color: LINE_COLOR, margin: 'md' });
+export const sep = (): line.messagingApi.FlexSeparator => ({ type: 'separator', color: LINE_COLOR, margin: 'md' });
 
 export function row(label: string, value: string, o: { bold?: boolean; color?: string; big?: boolean } = {}): FlexBox {
   return box('horizontal', [
@@ -44,6 +44,15 @@ export function uriButton(label: string, uri: string, primary = true): line.mess
 }
 export function msgButton(label: string, text: string, primary = false): line.messagingApi.FlexButton {
   return { type: 'button', style: primary ? 'primary' : 'secondary', color: primary ? BRAND : undefined, height: 'sm', action: { type: 'message', label: label.slice(0, 20), text } };
+}
+
+/** 按下後回傳 postback（不會在聊天室留下奇怪的指令文字） */
+export function pbButton(label: string, data: string, primary = false, displayText?: string): line.messagingApi.FlexButton {
+  return { type: 'button', style: primary ? 'primary' : 'secondary', color: primary ? BRAND : undefined, height: 'sm', action: { type: 'postback', label: label.slice(0, 20), data, ...(displayText ? { displayText } : {}) } };
+}
+/** 日期時間選擇器（LINE 內建） */
+export function dateTimeButton(label: string, data: string, initial: string, min?: string, primary = true): line.messagingApi.FlexButton {
+  return { type: 'button', style: primary ? 'primary' : 'secondary', color: primary ? BRAND : undefined, height: 'sm', action: { type: 'datetimepicker', label: label.slice(0, 20), data, mode: 'datetime', initial, ...(min ? { min } : {}) } as any };
 }
 
 /** 標準卡片：彩色標題列 + 內容 + 按鈕 */
@@ -202,10 +211,10 @@ export function statementFlex(st: StatementLike, headline?: string): line.messag
 }
 
 /** 合約簽署邀請 */
-export function signInviteFlex(o: { tenantName: string; room: string; address?: string; start: Date; end: Date; rent: number; deposit?: number; url: string; signed?: boolean }): line.messagingApi.FlexMessage {
+export function signInviteFlex(o: { tenantName: string; room: string; address?: string; start: Date; end: Date; rent: number; deposit?: number; url: string; signed?: boolean; renewal?: boolean; reminder?: boolean }): line.messagingApi.FlexMessage {
   const ymd = (d: Date) => new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric' }).format(d);
   const body: FlexComponent[] = [
-    txt(o.signed ? `${o.tenantName} 您好，以下是您已簽署的租約，供您留存查閱。` : `${o.tenantName} 您好，房東已備妥租賃契約，請詳閱條款後在簽名欄簽名。`, { color: INK2 }),
+    txt(o.signed ? `${o.tenantName} 您好，以下是您已簽署的租約，供您留存查閱。` : o.renewal ? `${o.tenantName} 您好，房東邀請您續約！請詳閱新租約條款後在簽名欄簽名。${o.reminder ? '\n（提醒：續約尚未簽署）' : ''}` : `${o.tenantName} 您好，房東已備妥租賃契約，請詳閱條款後在簽名欄簽名。`, { color: INK2 }),
     sep(),
     row('物件', o.room),
     ...(o.address ? [row('地址', o.address)] : []),
@@ -214,7 +223,7 @@ export function signInviteFlex(o: { tenantName: string; room: string; address?: 
     ...(o.deposit ? [row('押金', NT(o.deposit))] : []),
   ];
   return flex(o.signed ? `📄 租約書｜${o.room}` : `📄 請簽署租約｜${o.room}`, card({
-    title: o.signed ? '📄 租約書' : '📄 租約簽署邀請',
+    title: o.signed ? '📄 租約書' : o.renewal ? '📄 續約簽署邀請' : '📄 租約簽署邀請',
     subtitle: o.room,
     tone: 'info',
     body,
@@ -251,17 +260,47 @@ export function welcomeFlex(name: string, role: 'tenant' | 'landlord'): line.mes
 
 /** 租客說明選單 */
 export function helpFlex(): line.messagingApi.FlexMessage {
-  return flex('📋 可以使用的功能：帳單、已轉帳', card({
+  return flex('📋 使用說明：點下方選單或直接傳訊息', card({
     title: '📋 使用說明',
+    subtitle: '點聊天室下方的「功能選單」最快',
     tone: 'brand',
     body: [
-      row('查帳單', '傳「帳單」'),
-      row('回報轉帳', '傳「已轉帳 金額 末五碼」'),
+      row('查帳單', '選單「查帳單」或傳「帳單」'),
+      row('回報轉帳', '選單「我已轉帳」'),
       row('附轉帳截圖', '直接傳圖片'),
+      row('報修', '選單「報修」，可附照片'),
+      row('看租約', '選單「我的合約」'),
       sep(),
-      txt('例：已轉帳 9000 12345\n房東確認入帳後會再通知您。', { margin: 'md', size: 'xs', color: INK2 }),
+      txt('其他問題直接在這裡輸入，房東會收到並回覆您。', { margin: 'md', size: 'xs', color: INK2 }),
     ],
-    buttons: [msgButton('查詢帳單', '帳單', true), msgButton('我已轉帳', '已轉帳')],
+    buttons: [pbButton('查詢帳單', 'act=menu&k=bill', true, '查帳單'), pbButton('我要報修', 'act=menu&k=repair', false, '我要報修')],
+  }));
+}
+
+/** 繳費收據（確認入帳後給租客） */
+export function receiptFlex(o: { tenantName: string; room?: string; period: string; amount: number; transferDate: Date; fullyPaid: boolean; remaining: number; no: string; url?: string }): line.messagingApi.FlexMessage {
+  const d = (x: Date) => new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric' }).format(x);
+  return flex(`🧾 已收到款項 ${NT(o.amount)}`, card({
+    title: '🧾 繳費收據',
+    subtitle: o.fullyPaid ? '本期已繳清，謝謝！' : `本期尚餘 ${NT(o.remaining)}`,
+    tone: o.fullyPaid ? 'success' : 'warning',
+    body: [
+      box('vertical', [
+        txt('入帳金額', { size: 'xs', color: INK2 }),
+        txt(NT(o.amount), { size: 'xxl', weight: 'bold', color: o.fullyPaid ? TONE.success.bar : TONE.warning.bar }),
+      ], { margin: 'none' }),
+      sep(),
+      row('租客', o.tenantName),
+      ...(o.room ? [row('物件', o.room)] : []),
+      row('期別', `${o.period} 租金`),
+      row('轉帳日', d(o.transferDate)),
+      row('狀態', o.fullyPaid ? '已繳清' : `尚餘 ${NT(o.remaining)}`, { bold: true, color: o.fullyPaid ? TONE.success.bar : TONE.danger.bar }),
+      sep(),
+      row('收據編號', o.no),
+      row('確認時間', new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short', hour12: false }).format(new Date())),
+    ],
+    buttons: [...(o.url ? [uriButton('下載收據（PDF）', o.url)] : []), pbButton('查詢帳單', 'act=menu&k=bill', false, '查帳單')],
+    note: '本收據由系統依房東確認入帳自動產生',
   }));
 }
 

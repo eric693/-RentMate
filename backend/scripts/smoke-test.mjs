@@ -255,6 +255,27 @@ async function main() {
   await call('PUT', '/settings/line', { token: T, body: { channelId: '2001234567', channelSecret: '0123456789abcdef0123456789abcdef', accessToken: 'short' }, expect: [400], label: '/settings/line (token 太短)' });
   await call('POST', '/line/webhook/nope', { body: { events: [] }, expect: [404], label: '/line/webhook/:key (不存在)' });
   await call('POST', '/line/webhook', { body: { events: [] }, expect: [401], label: '/line/webhook (簽章錯)' });
+  // ── LINE 自動通知開關、抄表、收據 ──
+  const aus = await call('GET', '/settings/automation', { token: T });
+  results.push({ ok: Array.isArray(aus.data?.items) && aus.data.items.length >= 10 && aus.data.items.find((i) => i.key === 'meter')?.on === false && aus.data.items.find((i) => i.key === 'receipt')?.on === true, method: 'CHECK', path: '自動通知預設值', status: aus.data?.items?.length, ms: 0, error: '' });
+  await call('PUT', '/settings/automation', { token: T, body: { flags: { meter: true } }, expect: [400], label: '/settings/automation (抄表沒電價)' });
+  await call('PUT', '/settings/automation', { token: T, body: { meterPrice: 500 }, expect: [400], label: '/settings/automation (電價錯)' });
+  await call('PUT', '/settings/automation', { token: T, body: { meterDay: 40 }, expect: [400], label: '/settings/automation (抄表日錯)' });
+  const au2 = await call('PUT', '/settings/automation', { token: T, body: { flags: { receipt: false, meter: true, bogus: true }, meterPrice: 5.5, moveInGuide: [{ title: 'Wi-Fi', body: 'abc' }, { title: '', body: 'x' }] } });
+  results.push({ ok: au2.data?.items.find((i) => i.key === 'receipt')?.on === false && au2.data?.items.find((i) => i.key === 'meter')?.on === true && au2.data?.meterPrice === 5.5 && au2.data?.moveInGuide?.length === 1, method: 'CHECK', path: '自動通知開關儲存', status: au2.status, ms: 0, error: '' });
+  await call('POST', '/settings/automation/preview', { token: T, body: { kind: 'x' }, expect: [400], label: '/settings/automation/preview (類型錯)' });
+  const mrl = await call('GET', '/meter-readings', { token: T });
+  results.push({ ok: Array.isArray(mrl.data?.readings) && Array.isArray(mrl.data?.units), method: 'CHECK', path: '抄表紀錄列表', status: mrl.status, ms: 0, error: '' });
+  await call('POST', '/meter-readings', { token: T, body: { unitId: U1, reading: 'abc' }, expect: [400], label: '/meter-readings (度數錯)' });
+  const mr1 = await call('POST', '/meter-readings', { token: T, body: { unitId: U1, reading: '1000' }, expect: [201] });
+  await call('POST', `/meter-readings/${mr1.data?.id}/confirm`, { token: T });
+  await call('POST', `/meter-readings/${mr1.data?.id}/confirm`, { token: T, expect: [400], label: '/meter-readings/:id/confirm (已確認)' });
+  await call('POST', '/meter-readings', { token: T, body: { unitId: U1, reading: '900' }, expect: [400], label: '/meter-readings (比上次小)' });
+  const mr2 = await call('POST', '/meter-readings', { token: T, body: { unitId: U1, reading: '1100' }, expect: [201] });
+  results.push({ ok: mr2.data?.kwh === 100 && mr2.data?.amount === 550, method: 'CHECK', path: '抄表用量 × 電價', status: mr2.data?.amount, ms: 0, error: '' });
+  await call('POST', `/meter-readings/${mr2.data?.id}/reject`, { token: T });
+  await call('PUT', '/settings/automation', { token: T, body: { flags: { receipt: true, meter: false } } });
+  await call('GET', '/receipts/nope?t=abc', { expect: [404], label: '/receipts/:id (簽章錯)' });
   const ur = await call('GET', '/messages/unread', { token: T });
   results.push({ ok: typeof ur.data?.count === 'number', method: 'CHECK', path: '未讀租客回覆數', status: ur.data?.count, ms: 0, error: '' });
   await call('POST', '/messages/read', { token: T, body: {} });
@@ -412,6 +433,20 @@ async function main() {
   await call('GET', '/rent-alerts/today', { token: ST, expect: [401], label: '/rent-alerts/today (員工已停用)' });
   await call('DELETE', `/users/${S}`, { token: T });
 
+  // ── 續約 ──
+  await call('POST', `/contracts/${C1}/renew`, { token: T, body: { monthlyRent: -5 }, expect: [400], label: '/contracts/:id/renew (租金錯)' });
+  await call('POST', `/contracts/${C1}/renew`, { token: T, body: { months: 99 }, expect: [400], label: '/contracts/:id/renew (租期錯)' });
+  await call('POST', '/contracts/nope/renew', { token: T, body: {}, expect: [400], label: '/contracts/:id/renew (不存在)' });
+  const rn = await call('POST', `/contracts/${C1}/renew`, { token: T, body: { monthlyRent: 8300, sendInvite: true }, expect: [201] });
+  const cl2 = await call('GET', '/contracts', { token: T });
+  const oldC1 = (cl2.data ?? []).find?.((c) => c.id === C1);
+  const newC1 = (cl2.data ?? []).find?.((c) => c.id === rn.data?.contractId);
+  results.push({ ok: oldC1?.renewal?.id === newC1?.id && oldC1?.renewalStatus === 'RENEWED' && newC1?.status === 'PENDING' && Number(newC1?.monthlyRent) === 8300 && /\/sign\//.test(rn.data?.signUrl ?? ''), method: 'CHECK', path: '續約建立待生效新約與簽署連結', status: newC1?.status, ms: 0, error: '' });
+  await call('POST', `/contracts/${C1}/renew`, { token: T, body: {}, expect: [400], label: '/contracts/:id/renew (已續約)' });
+  await call('POST', `/contracts/${C1}/decline-renewal`, { token: T, body: {}, expect: [400], label: '/contracts/:id/decline-renewal (已續約)' });
+  await call('POST', `/contracts/${rn.data?.contractId}/renew`, { token: T, body: {}, expect: [400], label: '/contracts/:id/renew (待生效不可再續)' });
+  await call('POST', `/contracts/${C1}/renew`, { token: ST, body: {}, expect: [401, 403], label: '/contracts/:id/renew (員工已停用)' });
+
   // ── 連帶刪除 ──
   await call('DELETE', `/contracts/${C2}`, { token: T });
   await call('DELETE', `/tenants/${T2}`, { token: T });
@@ -442,6 +477,7 @@ try {
     await prisma.tenant.deleteMany({ where: { userId: uid, contracts: { none: {} } } });
     await prisma.lineBinding.deleteMany({ where: { userId: uid } });
     await prisma.reminderSetting.deleteMany({ where: { userId: uid } });
+    await prisma.automationSetting.deleteMany({ where: { userId: uid } });
     if (!props.length) await prisma.user.deleteMany({ where: { OR: [{ id: uid }, { ownerId: uid }] } });
   }
   await prisma.$disconnect();

@@ -33,6 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.replyText = void 0;
 exports.systemChannel = systemChannel;
 exports.ownChannel = ownChannel;
 exports.channelFor = channelFor;
@@ -44,8 +45,13 @@ exports.sendTenantMessage = sendTenantMessage;
 exports.sendTenantMessages = sendTenantMessages;
 exports.sendLandlordMessages = sendLandlordMessages;
 exports.sendTenantStatement = sendTenantStatement;
+exports.scopeWhere = scopeWhere;
+exports.reply = reply;
 exports.handleWebhookEvent = handleWebhookEvent;
+exports.forwardTenantMessage = forwardTenantMessage;
+exports.boundTenants = boundTenants;
 exports.parsePaidText = parsePaidText;
+exports.handleTenantCommand = handleTenantCommand;
 const line = __importStar(require("@line/bot-sdk"));
 const app_1 = require("../app");
 const secretBox_1 = require("./secretBox");
@@ -200,6 +206,7 @@ async function reply(ch, replyToken, messages, fallbackText) {
     }
 }
 const replyText = (ch, token, text) => reply(ch, token, [(0, lineFlex_1.textToFlex)(text)], text);
+exports.replyText = replyText;
 async function handleWebhookEvent(event, ch = systemChannel()) {
     if (!ch)
         return;
@@ -254,9 +261,17 @@ async function handleWebhookEvent(event, ch = systemChannel()) {
             where: { id: tenant.id },
             data: { lineUserId, lineBindingCode: null, lineBindingCodeExpiry: null, lineBoundAt: new Date() },
         });
-        await reply(ch, replyToken, [(0, lineFlex_1.welcomeFlex)(tenant.name, 'tenant')], `✅ 租客綁定成功！${tenant.name} 您好，您現在可以透過 LINE 接收房東通知。`);
+        // 入住須知跟歡迎訊息一起回覆（reply 不佔訊息額度）
+        const guide = tenant.moveInGuideSentAt ? [] : await (await Promise.resolve().then(() => __importStar(require('./lineReports')))).moveInGuideMessages(tenant.userId);
+        await reply(ch, replyToken, [(0, lineFlex_1.welcomeFlex)(tenant.name, 'tenant'), ...guide], `✅ 租客綁定成功！${tenant.name} 您好，您現在可以透過 LINE 接收房東通知。`);
+        if (guide.length)
+            await app_1.prisma.tenant.update({ where: { id: tenant.id }, data: { moveInGuideSentAt: new Date() } });
         return;
     }
+    // 進行中的流程（報修描述）與「報修」「我的合約」等關鍵字
+    const auto = await Promise.resolve().then(() => __importStar(require('./lineAutomation')));
+    if (await auto.handleAutomationText(ch, lineUserId, text, replyToken))
+        return;
     // 已綁定的租客：查帳單、回報已轉帳
     if (await handleTenantCommand(ch, lineUserId, text, replyToken))
         return;
@@ -264,7 +279,7 @@ async function handleWebhookEvent(event, ch = systemChannel()) {
     if (await forwardTenantMessage(ch, lineUserId, text, null))
         return;
     if (/^(你好|您好|hi|hello|嗨)$/i.test(text)) {
-        await replyText(ch, replyToken, '👋 您好！\n\n請輸入綁定碼完成帳號綁定。\n房東請在 RentMate 設定頁取得綁定碼，租客請向房東索取邀請碼。');
+        await (0, exports.replyText)(ch, replyToken, '👋 您好！\n\n請輸入綁定碼完成帳號綁定。\n房東請在 RentMate 設定頁取得綁定碼，租客請向房東索取邀請碼。');
     }
 }
 /** 租客在 LINE 的一般訊息（文字或照片）：存到訊息中心，並 LINE 通知房東 */
@@ -289,7 +304,9 @@ async function forwardTenantMessage(ch, lineUserId, text, imagePath) {
         },
     });
     const appUrl = process.env.APP_URL ?? '';
-    await sendLandlordMessage(tenant.userId, `💬 租客 LINE 訊息\n\n租客：${tenant.name}${room ? `\n物件：${room}` : ''}\n\n${text || '（傳了一張照片）'}${imagePath ? `\n\n照片：\n${appUrl}/api${imagePath}` : ''}\n\n到訊息中心回覆：\n${appUrl}/messages?tenant=${tenant.id}`);
+    const { isOn } = await Promise.resolve().then(() => __importStar(require('./automation')));
+    if (await isOn(tenant.userId, 'tenantForward'))
+        await sendLandlordMessage(tenant.userId, `💬 租客 LINE 訊息\n\n租客：${tenant.name}${room ? `\n物件：${room}` : ''}\n\n${text || '（傳了一張照片）'}${imagePath ? `\n\n照片：\n${appUrl}/api${imagePath}` : ''}\n\n到訊息中心回覆：\n${appUrl}/messages?tenant=${tenant.id}`);
     return true;
 }
 /** 照片用途選擇（quick reply 按鈕回傳） */
@@ -297,13 +314,16 @@ async function handlePostback(ch, event) {
     const lineUserId = event.source.userId;
     if (!lineUserId)
         return;
+    const auto = await Promise.resolve().then(() => __importStar(require('./lineAutomation')));
+    if (await auto.handleAutomationPostback(ch, event))
+        return;
     const q = new URLSearchParams(event.postback.data);
     const img = q.get('img') ?? '';
     if (!/^\/uploads\/transfers\/[\w.-]+$/.test(img))
         return;
     if (q.get('act') === 'forward') {
         if (await forwardTenantMessage(ch, lineUserId, '', img))
-            await replyText(ch, event.replyToken, '✅ 已把照片轉給房東\n\n房東看到後會再跟您聯絡。');
+            await (0, exports.replyText)(ch, event.replyToken, '✅ 已把照片轉給房東\n\n房東看到後會再跟您聯絡。');
         return;
     }
     if (q.get('act') === 'transfer') {
@@ -356,7 +376,7 @@ async function handleTenantCommand(ch, lineUserId, text, replyToken) {
     if (!tenants.length)
         return false; // 不是有合約的租客（可能是房東），走原本流程
     if (isHelp) {
-        await reply(ch, replyToken, [(0, lineFlex_1.helpFlex)()], '📋 可以直接傳：\n「帳單」查詢未繳款項與匯款帳號\n「已轉帳 金額 末五碼」回報已轉帳\n轉帳後也可以直接傳轉帳截圖');
+        await reply(ch, replyToken, [(0, lineFlex_1.helpFlex)()], '📋 點聊天室下方「功能選單」，或直接傳：\n「帳單」查詢未繳款項與匯款帳號\n「已轉帳 金額 末五碼」回報已轉帳\n「報修」線上報修');
         return true;
     }
     const { buildStatement } = await Promise.resolve().then(() => __importStar(require('./statementService')));
@@ -372,7 +392,7 @@ async function handleTenantCommand(ch, lineUserId, text, replyToken) {
     const st = await buildStatement(t.contracts[0].id);
     const amount = parsed.amount ?? st.items[0]?.remaining ?? null;
     if (!amount) {
-        await replyText(ch, replyToken, '目前沒有未繳的款項\n\n如果有轉帳，請傳「已轉帳 金額 末五碼」，例：已轉帳 9000 12345');
+        await (0, exports.replyText)(ch, replyToken, '目前沒有未繳的款項\n\n如果有轉帳，請傳「已轉帳 金額 末五碼」，例：已轉帳 9000 12345');
         return true;
     }
     const r = await createTransferReport(t, {
@@ -383,7 +403,7 @@ async function handleTenantCommand(ch, lineUserId, text, replyToken) {
         source: 'LINE',
     });
     if (!r.ok) {
-        await replyText(ch, replyToken, `⚠️ 無法回報\n\n${r.error}`);
+        await (0, exports.replyText)(ch, replyToken, `⚠️ 無法回報\n\n${r.error}`);
         return true;
     }
     const guessed = parsed.amount === null;
@@ -426,19 +446,22 @@ async function handleTenantImage(ch, event) {
     }
     catch (err) {
         console.error('LINE image download error:', err);
-        await replyText(ch, event.replyToken, '⚠️ 圖片下載失敗\n\n請再傳一次，或傳「已轉帳 金額 末五碼」。');
+        await (0, exports.replyText)(ch, event.replyToken, '⚠️ 圖片下載失敗\n\n請再傳一次，或傳「已轉帳 金額 末五碼」。');
         return;
     }
+    const auto = await Promise.resolve().then(() => __importStar(require('./lineAutomation')));
+    if (await auto.handleRepairImage(ch, lineUserId, dataUrl, event.replyToken))
+        return;
     const { saveBase64Image } = await Promise.resolve().then(() => __importStar(require('./uploadService')));
     const saved = saveBase64Image(dataUrl, 'transfers');
     if (!saved) {
-        await replyText(ch, event.replyToken, '⚠️ 圖片無法使用\n\n圖片太大或格式不支援，請改傳「已轉帳 金額 末五碼」。');
+        await (0, exports.replyText)(ch, event.replyToken, '⚠️ 圖片無法使用\n\n圖片太大或格式不支援，請改傳「已轉帳 金額 末五碼」。');
         return;
     }
     if (!t) {
         // 沒有在租合約（例如已退租）→ 照片直接轉給房東
         await forwardTenantMessage(ch, lineUserId, '', saved);
-        await replyText(ch, event.replyToken, '✅ 已把照片轉給房東');
+        await (0, exports.replyText)(ch, event.replyToken, '✅ 已把照片轉給房東');
         return;
     }
     // 最近 2 小時內還沒附截圖的待確認回報 → 附上
@@ -448,8 +471,9 @@ async function handleTenantImage(ch, event) {
     });
     if (recent) {
         await app_1.prisma.transferReport.update({ where: { id: recent.id }, data: { screenshot: saved } });
-        await sendLandlordMessage(t.userId, `🧾 租客補傳轉帳截圖\n\n租客：${t.name}\n金額：${fmtNT(Number(recent.amount))}\n\n請到「轉帳回報」查看：\n${process.env.APP_URL ?? ''}/finance/transfers`);
-        await replyText(ch, event.replyToken, '✅ 已收到轉帳截圖\n\n已附在您的轉帳回報上，房東確認後會再通知您。');
+        const { notifyLandlordTransfer } = await Promise.resolve().then(() => __importStar(require('../controllers/transferReportController')));
+        await notifyLandlordTransfer(recent.id, '🧾 租客補傳轉帳截圖');
+        await (0, exports.replyText)(ch, event.replyToken, '✅ 已收到轉帳截圖\n\n已附在您的轉帳回報上，房東確認後會再通知您。');
         return;
     }
     // 不確定是轉帳截圖還是其他照片（例如報修）→ 讓租客選
@@ -467,21 +491,21 @@ async function handleTenantImage(ch, event) {
 }
 async function reportFromImage(ch, t, saved, replyToken) {
     if (await app_1.prisma.transferReport.findFirst({ where: { tenantId: t.id, screenshot: saved } })) {
-        await replyText(ch, replyToken, '✅ 這張截圖已經回報過了\n\n房東確認後會再通知您。');
+        await (0, exports.replyText)(ch, replyToken, '✅ 這張截圖已經回報過了\n\n房東確認後會再通知您。');
         return;
     }
     const { buildStatement } = await Promise.resolve().then(() => __importStar(require('./statementService')));
     const st = await buildStatement(t.contracts[0].id);
     const amount = st.items[0]?.remaining;
     if (!amount) {
-        await replyText(ch, replyToken, '目前沒有未繳款項\n\n如需回報轉帳請傳「已轉帳 金額 末五碼」。');
+        await (0, exports.replyText)(ch, replyToken, '目前沒有未繳款項\n\n如需回報轉帳請傳「已轉帳 金額 末五碼」。');
         return;
     }
     const { createTransferReport } = await Promise.resolve().then(() => __importStar(require('../controllers/transferReportController')));
     const r = await createTransferReport(t, { amount, dateStr: todayTW(), screenshot: saved, note: 'LINE 傳轉帳截圖', source: 'LINE' });
     if (!r.ok) {
-        await replyText(ch, replyToken, `⚠️ 無法回報\n\n${r.error}`);
+        await (0, exports.replyText)(ch, replyToken, `⚠️ 無法回報\n\n${r.error}`);
         return;
     }
-    await replyText(ch, replyToken, `✅ 已收到轉帳截圖並通知房東\n\n金額：${fmtNT(r.amount)}（依帳單金額）${r.period ? `\n期別：${r.period}` : ''}\n\n金額不同請回覆「已轉帳 實際金額」，房東確認後會再通知您。`);
+    await (0, exports.replyText)(ch, replyToken, `✅ 已收到轉帳截圖並通知房東\n\n金額：${fmtNT(r.amount)}（依帳單金額）${r.period ? `\n期別：${r.period}` : ''}\n\n金額不同請回覆「已轉帳 實際金額」，房東確認後會再通知您。`);
 }

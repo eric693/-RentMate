@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Plus, Search, AlertTriangle, Calendar, User, Home, FileSignature, CheckCircle2, Send, Copy, Check, Wallet, ShieldCheck, ClipboardCheck, FileText, Pencil, Trash2, Landmark, Receipt } from 'lucide-react';
+import { X, Plus, Search, AlertTriangle, Calendar, User, Home, FileSignature, CheckCircle2, Send, Copy, Check, Wallet, ShieldCheck, ClipboardCheck, FileText, Pencil, Trash2, Landmark, Receipt, RefreshCw, DoorOpen } from 'lucide-react';
 import api from '../api/client';
 import { Contract, Property, Tenant, Unit } from '../types';
 import DepositRefundModal from '../components/DepositRefundModal';
@@ -9,6 +9,7 @@ import ContractDocumentModal from '../components/ContractDocumentModal';
 import HowTo from '../components/HowTo';
 import SigningModal, { SIGN_STATUS, signStatusOf } from '../components/SigningModal';
 import { BankAccountModal, StatementModal, SendAllStatementsButton } from '../components/BillingModals';
+import RenewModal from '../components/RenewModal';
 
 type FilterType = 'all' | 'active' | 'expiring' | 'expired' | 'terminated';
 
@@ -31,6 +32,7 @@ export default function Contracts() {
   const [bankModal, setBankModal] = useState<Contract | null>(null);
   const [signingModal, setSigningModal] = useState<string | null>(null);
   const [statementModal, setStatementModal] = useState<Contract | null>(null);
+  const [renewModal, setRenewModal] = useState<Contract | null>(null);
 
   useEffect(() => { fetchAll(); }, []);
 
@@ -42,6 +44,13 @@ export default function Contracts() {
       api.get('/tenants'),
     ]);
     setContracts(c.data);
+    // LINE 續約卡片「自訂條件續約」→ /contracts?renew=<id>
+    const renewId = new URLSearchParams(window.location.search).get('renew');
+    if (renewId) {
+      const target = (c.data as Contract[]).find((x) => x.id === renewId);
+      if (target && !target.renewal) setRenewModal(target);
+      window.history.replaceState(null, '', window.location.pathname);
+    }
     setProperties(p.data);
     setTenants(t.data);
     setLoading(false);
@@ -85,7 +94,7 @@ export default function Contracts() {
     .filter((c) => {
       const end = new Date(c.endDate).getTime();
       const daysLeft = (end - now) / 86400000;
-      if (filter === 'active') return c.status === 'ACTIVE';
+      if (filter === 'active') return c.status === 'ACTIVE' || c.status === 'PENDING';
       if (filter === 'expiring') return c.status === 'ACTIVE' && daysLeft <= 30 && daysLeft > 0;
       if (filter === 'expired') return c.status === 'EXPIRED';
       if (filter === 'terminated') return c.status === 'TERMINATED';
@@ -100,7 +109,7 @@ export default function Contracts() {
 
   const counts = {
     all: contracts.length,
-    active: contracts.filter((c) => c.status === 'ACTIVE').length,
+    active: contracts.filter((c) => c.status === 'ACTIVE' || c.status === 'PENDING').length,
     expiring: contracts.filter((c) => {
       const d = (new Date(c.endDate).getTime() - now) / 86400000;
       return c.status === 'ACTIVE' && d <= 30 && d > 0;
@@ -109,8 +118,9 @@ export default function Contracts() {
     terminated: contracts.filter((c) => c.status === 'TERMINATED').length,
   };
 
-  const statusLabel = (s: string) => ({ ACTIVE: '進行中', EXPIRED: '已到期', TERMINATED: '已終止' }[s] ?? s);
+  const statusLabel = (s: string) => ({ PENDING: '待生效（續約）', ACTIVE: '進行中', EXPIRED: '已到期', TERMINATED: '已終止' }[s] ?? s);
   const statusClass = (s: string) => ({
+    PENDING: 'bg-blue-100 text-blue-700',
     ACTIVE: 'bg-green-100 text-green-700',
     EXPIRED: 'bg-orange-100 text-orange-600',
     TERMINATED: 'bg-gray-100 text-gray-500',
@@ -257,6 +267,25 @@ export default function Contracts() {
                   );
                 })()}
 
+                {/* 續約 */}
+                {c.renewal ? (
+                  <div className="flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 mb-2 w-fit bg-blue-50 text-blue-700">
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    已續約：{new Date(c.renewal.startDate).toLocaleDateString('zh-TW')} 起・NT${Number(c.renewal.monthlyRent).toLocaleString()}・{c.renewal.signedAt ? '租客已簽署' : '租客尚未簽署'}
+                  </div>
+                ) : c.renewalStatus === 'DECLINED' ? (
+                  <div className="flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 mb-2 w-fit bg-gray-50 text-gray-600">
+                    <DoorOpen className="w-3.5 h-3.5" />不續約・點交與刊登提醒已排入行事曆
+                  </div>
+                ) : c.status === 'ACTIVE' && daysLeft <= 60 && daysLeft > 0 ? (
+                  <button onClick={() => setRenewModal(c)} className="flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 mb-2 w-fit bg-orange-50 text-orange-700 hover:bg-orange-100">
+                    <RefreshCw className="w-3.5 h-3.5" />{daysLeft} 天後到期，要續約嗎？<span className="underline underline-offset-2 ml-1">決定</span>
+                  </button>
+                ) : null}
+                {c.status === 'PENDING' && (
+                  <div className="text-xs text-blue-700 mb-2">起租日 {new Date(c.startDate).toLocaleDateString('zh-TW')} 自動生效，屆時舊約轉為到期並開始產生帳單。</div>
+                )}
+
                 {/* Deposit refund status badge */}
                 {c.depositRefund && (
                   <div className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 mb-2 w-fit ${
@@ -271,8 +300,27 @@ export default function Contracts() {
                   </div>
                 )}
 
+                {c.status === 'PENDING' && !c.signedAt && (
+                  <div className="flex gap-2 flex-wrap mb-2">
+                    <button
+                      onClick={() => sendSignInvite(c.id)}
+                      disabled={signingId === c.id}
+                      className="text-xs px-3 py-1.5 border border-brand/30 rounded-lg text-brand hover:bg-brand/5 transition-colors flex items-center gap-1 disabled:opacity-50"
+                    >
+                      <Send className="w-3 h-3" />{signingId === c.id ? '發送中...' : '邀請簽署續約'}
+                    </button>
+                  </div>
+                )}
                 {c.status === 'ACTIVE' && (
                   <div className="flex gap-2 flex-wrap">
+                    {!c.renewal && c.renewalStatus !== 'DECLINED' && (
+                      <button
+                        onClick={() => setRenewModal(c)}
+                        className="text-xs px-3 py-1.5 border border-brand/30 rounded-lg text-brand hover:bg-brand/5 transition-colors flex items-center gap-1"
+                      >
+                        <RefreshCw className="w-3 h-3" />續約
+                      </button>
+                    )}
                     {!c.signedAt && (
                       <button
                         onClick={() => sendSignInvite(c.id)}
@@ -441,6 +489,7 @@ export default function Contracts() {
           onSaved={() => { setBankModal(null); fetchAll(); }}
         />
       )}
+      {renewModal && <RenewModal contract={renewModal} onClose={() => setRenewModal(null)} onDone={fetchAll} />}
       {statementModal && <StatementModal contractId={statementModal.id} onClose={() => setStatementModal(null)} />}
 
       {handoverModal && (

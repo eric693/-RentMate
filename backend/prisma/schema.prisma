@@ -76,6 +76,8 @@ model Unit {
   prepaidUnitPrice    Decimal?  @db.Decimal(6, 2) // 每度電價，登錄度數時換算金額用
   prepaidLowAlertedAt DateTime? // 上次發出低餘額告警的時間，儲值回門檻以上會清空
 
+  meterLastReading Decimal? @db.Decimal(10, 1) // 抄表：上次確認的電表度數
+
   property            Property             @relation(fields: [propertyId], references: [id])
   contracts           Contract[]
   maintenanceRequests MaintenanceRequest[]
@@ -84,6 +86,7 @@ model Unit {
   files               PropertyFile[]
   utilityAllocations  UtilityAllocation[]
   prepaidRecords      PrepaidRecord[]
+  meterReadings       MeterReading[]
 }
 
 enum UnitStatus {
@@ -105,6 +108,8 @@ model Tenant {
   lineBindingCodeExpiry DateTime?
   lineBoundAt           DateTime?
   payToken              String?   @unique // 租客專屬付款連結 /pay/:token（免登入回報轉帳）
+  lineInviteRemindedAt  DateTime? // 簽約後未綁 LINE，已提醒房東的時間
+  moveInGuideSentAt     DateTime?
   createdAt             DateTime  @default(now())
 
   user                User                  @relation(fields: [userId], references: [id])
@@ -142,6 +147,14 @@ model Contract {
   documentBody      String?   @db.Text
   documentUpdatedAt DateTime?
   documentSentAt    DateTime?
+
+  // 續約：ASKED（已用 LINE 詢問房東）| RENEWED | DECLINED
+  renewalStatus  String?
+  renewalAskedAt DateTime?
+  moveOutNoticeAt DateTime? // 到期前 7 天已傳退租須知
+  renewedFromId  String?   @unique
+  renewedFrom    Contract? @relation("Renewal", fields: [renewedFromId], references: [id], onDelete: SetNull)
+  renewal        Contract? @relation("Renewal")
 
   unit           Unit            @relation(fields: [unitId], references: [id])
   tenant         Tenant          @relation(fields: [tenantId], references: [id])
@@ -186,6 +199,7 @@ enum DepositRefundStatus {
 }
 
 enum ContractStatus {
+  PENDING // 續約產生、尚未到起租日
   ACTIVE
   EXPIRED
   TERMINATED
@@ -262,7 +276,10 @@ model MaintenanceRequest {
   category     String?
   aiClassified Boolean             @default(false)
   aiAnalysis   Json? // { responsibility, costMin, costMax, reasoning, tips }
-  source       String              @default("LANDLORD") // LANDLORD | TENANT
+  source       String              @default("LANDLORD") // LANDLORD | TENANT | LINE
+  scheduledAt  DateTime? // 房東排定的維修時間
+  rating       Int? // 租客滿意度 1-5
+  ratedAt      DateTime?
 
   unit   Unit    @relation(fields: [unitId], references: [id])
   tenant Tenant? @relation(fields: [tenantId], references: [id])
@@ -662,8 +679,54 @@ model CalendarEvent {
   notifyTenant  Boolean   @default(false) // 建立時與提醒時也通知租客
   remindedAt    DateTime?
   done          Boolean   @default(false)
+  maintenanceId String? // 由報修單排程產生
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
   @@index([userId, startAt])
+}
+
+// LINE 對話中的多步驟流程（例如報修：選類別 → 傳照片 → 描述）
+model LineSession {
+  key       String   @id // <channel>:<lineUserId>
+  state     String
+  data      Json     @default("{}")
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
+}
+
+// 每位房東的 LINE 自動化開關與參數
+model AutomationSetting {
+  userId       String   @id
+  flags        Json     @default("{}") // { receipt: true, meter: false, ... }，沒寫的用預設值
+  meterPrice   Decimal? @db.Decimal(6, 2) // 抄表：每度電價
+  meterDay     Int      @default(25) // 抄表：每月幾號請租客回報
+  moveInGuide  Json     @default("[]") // 入住須知 [{ title, body }]
+  moveOutGuide Json     @default("[]") // 退租須知 [{ title, body }]
+  updatedAt    DateTime @updatedAt
+}
+
+// 抄表：租客在 LINE 回報電表度數，房東確認後併入下期帳單
+model MeterReading {
+  id           String    @id @default(cuid())
+  userId       String // 房東
+  unitId       String
+  contractId   String
+  tenantId     String
+  period       String // 2026-12
+  reading      Decimal   @db.Decimal(10, 1)
+  prevReading  Decimal?  @db.Decimal(10, 1) // null = 第一次回報，作為起始度數
+  kwh          Decimal?  @db.Decimal(10, 1)
+  unitPrice    Decimal?  @db.Decimal(6, 2)
+  amount       Decimal?  @db.Decimal(10, 2)
+  photo        String?
+  status       String    @default("PENDING") // PENDING | CONFIRMED | REJECTED
+  rentRecordId String?
+  confirmedAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  unit Unit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([unitId, period])
 }

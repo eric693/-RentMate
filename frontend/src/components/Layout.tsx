@@ -34,6 +34,7 @@ const FINANCE_ITEMS = [
   { to: '/finance/reconcile', label: '對帳中心', exact: false },
   { to: '/finance/utilities', label: '水電帳單', exact: false },
   { to: '/finance/prepaid', label: '預付電費', exact: false },
+  { to: '/finance/meters', label: '抄表（LINE）', exact: false },
   { to: '/finance/expenses', label: '支出記錄', exact: false },
   { to: '/finance/tax', label: '租賃報稅', exact: false },
 ];

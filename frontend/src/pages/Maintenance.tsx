@@ -133,7 +133,16 @@ export default function Maintenance() {
                   </div>
                   <div className="font-medium mt-1">{r.title}</div>
                   <div className="text-sm text-gray-500 mt-0.5">{r.description}</div>
-                  {r.tenant && <div className="text-xs text-gray-400 mt-1">報修人：{r.tenant.name}</div>}
+                  {!!r.photos?.length && (
+                    <div className="flex gap-1.5 mt-2 flex-wrap">
+                      {r.photos.map((ph) => (
+                        <a key={ph} href={`/api${ph}`} target="_blank" rel="noreferrer"><img src={`/api${ph}`} alt="報修照片" className="w-14 h-14 object-cover rounded-lg border border-gray-100" /></a>
+                      ))}
+                    </div>
+                  )}
+                  {r.scheduledAt && r.status !== 'COMPLETED' && <div className="text-xs text-blue-600 mt-1">📅 維修時間：{new Date(r.scheduledAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}</div>}
+                  {r.rating != null && <div className={`text-xs mt-1 ${r.rating <= 3 ? 'text-red-500' : 'text-amber-600'}`}>租客評分：{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}（{r.rating} 分）</div>}
+                  {r.tenant && <div className="text-xs text-gray-400 mt-1">報修人：{r.tenant.name}{r.source === 'LINE' ? '・LINE 報修' : r.source === 'TENANT' ? '・租客入口' : ''}</div>}
                   <div className="text-xs text-gray-400">{new Date(r.reportedAt).toLocaleDateString('zh-TW')}</div>
                 </div>
                 <button

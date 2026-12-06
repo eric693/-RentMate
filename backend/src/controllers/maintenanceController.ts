@@ -89,5 +89,11 @@ export async function updateMaintenanceRequest(req: AuthRequest, res: Response) 
       resolvedAt: status === 'COMPLETED' ? new Date() : undefined,
     },
   });
+  if (status === 'COMPLETED' && request.status !== 'COMPLETED') {
+    // 後台標記完成：行事曆上的維修行程一起完成，並用 LINE 請租客評分
+    await prisma.calendarEvent.updateMany({ where: { maintenanceId: id }, data: { done: true } });
+    const { onMaintenanceCompleted } = await import('../services/lineAutomation');
+    await onMaintenanceCompleted(id).catch(() => false);
+  }
   res.json(updated);
 }

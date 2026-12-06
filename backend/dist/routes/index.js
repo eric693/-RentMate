@@ -1,5 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+const automationController_1 = require("../controllers/automationController");
+const receiptService_1 = require("../services/receiptService");
 const express_1 = require("express");
 const auth_1 = require("../middleware/auth");
 const userController_1 = require("../controllers/userController");
@@ -105,6 +107,8 @@ router.put('/contracts/:id', auth_1.requireAuth, contractController_1.updateCont
 router.delete('/contracts/:id', auth_1.requireAuth, crudController_1.deleteContract);
 router.post('/contracts/:id/sign-invite', auth_1.requireAuth, contractController_1.generateSignInvite);
 router.get('/contracts/:id/signing', auth_1.requireAuth, contractController_1.getSigning);
+router.post('/contracts/:id/renew', auth_1.requireAuth, contractController_1.renewContractApi);
+router.post('/contracts/:id/decline-renewal', auth_1.requireAuth, contractController_1.declineRenewalApi);
 router.post('/contracts/:id/compliance-check', auth_1.requireAuth, contractController_2.checkCompliance);
 // Handover（點交相冊）
 router.get('/contracts/:contractId/handovers', auth_1.requireAuth, handoverController_1.getHandovers);
@@ -241,6 +245,16 @@ router.post('/line/webhook/:key', lineController_1.webhookFor);
 router.get('/settings/line', auth_1.requireAuth, lineController_1.getLineSettings);
 router.put('/settings/line', auth_1.requireAuth, lineController_1.saveLineSettings);
 router.post('/settings/line/test', auth_1.requireAuth, lineController_1.testLineSettings);
+router.post('/settings/line/rich-menu', auth_1.requireAuth, lineController_1.applyRichMenu);
+router.get('/settings/automation', auth_1.requireAuth, automationController_1.getAutomationSettings);
+router.put('/settings/automation', auth_1.requireAuth, automationController_1.saveAutomationSettings);
+router.post('/settings/automation/preview', auth_1.requireAuth, automationController_1.previewReport);
+router.get('/meter-readings', auth_1.requireAuth, automationController_1.listMeterReadings);
+router.post('/meter-readings', auth_1.requireAuth, automationController_1.createMeterReading);
+router.put('/meter-readings/:id', auth_1.requireAuth, automationController_1.updateMeterReading);
+router.post('/meter-readings/:id/confirm', auth_1.requireAuth, automationController_1.confirmMeterReading);
+router.post('/meter-readings/:id/reject', auth_1.requireAuth, automationController_1.rejectMeterReading);
+router.get('/receipts/:id', receiptService_1.getReceipt); // 公開：憑簽章
 router.delete('/settings/line', auth_1.requireAuth, lineController_1.removeLineSettings);
 router.get('/line/bot-info', auth_1.requireAuth, lineController_1.botInfo);
 router.get('/line/binding', auth_1.requireAuth, lineController_1.getLandlordBinding);

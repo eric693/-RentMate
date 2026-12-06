@@ -141,12 +141,8 @@ export async function reconcilePayment(
     contract.unit.property.userId,
     `已收到租金入帳\n\n${propName} ${unitNum} ${contract.tenant.name}\n金額：${amountStr}\n${target.year} 年 ${target.month} 月租金${fullyPaid ? '已全額銷帳' : `部分繳納（已繳 NT$${totalPaid.toLocaleString()} / 應繳 NT$${expected.toLocaleString()}）`}`,
   );
-  if (contract.tenant.lineUserId) {
-    await sendTenantMessage(
-      contract.tenant.id,
-      `收款確認\n\n${contract.tenant.name} 您好，已收到您 ${target.year} 年 ${target.month} 月的租金 ${amountStr}${fullyPaid ? '，本期已結清，謝謝您！' : `，目前已繳 NT$${totalPaid.toLocaleString()}，尚餘 NT$${(expected - totalPaid).toLocaleString()}。`}`,
-    );
-  }
+  const { sendRentReceipt } = await import('./receiptService');
+  await sendRentReceipt(target.id, np.amount, np.paidAt);
 
   return {
     status: fullyPaid ? 'MATCHED' : 'PARTIAL',
@@ -285,6 +281,8 @@ export async function manualMatch(paymentId: string, rentRecordId: string, userI
     }),
   ]);
 
+  const { sendRentReceipt } = await import('./receiptService');
+  await sendRentReceipt(rentRecordId, Number(payment.amount), payment.paidAt).catch(() => false);
   return {
     status: fullyPaid ? 'MATCHED' : 'PARTIAL',
     paymentId,

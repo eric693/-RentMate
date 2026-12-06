@@ -17,6 +17,7 @@ interface TestResult {
   bot?: { basicId: string; displayName: string };
   webhook?: { endpoint?: string; active?: boolean; expected?: string; test?: { success: boolean; statusCode: number; reason: string }; error?: string };
   quota?: { type: string; limit: number | null; used: number };
+  richMenu?: { applied: boolean; name?: string };
 }
 
 function CopyField({ label, value }: { label: string; value: string }) {
@@ -64,6 +65,17 @@ export default function LineSettingsCard() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function applyMenu() {
+    setErr(''); setBusy(true);
+    try {
+      await api.post('/settings/line/rich-menu');
+      setTest((await api.post('/settings/line/test')).data);
+      setMsg('已套用租客圖文選單，租客重新打開聊天室就會看到');
+    } catch (e: any) {
+      setErr(e.response?.data?.error ?? '套用失敗');
+    } finally { setBusy(false); }
   }
 
   async function runTest() {
@@ -164,6 +176,14 @@ export default function LineSettingsCard() {
           <Check2 ok={test.webhook?.endpoint === test.webhook?.expected} label="Webhook URL" detail={test.webhook?.endpoint === test.webhook?.expected ? '正確' : `目前是 ${test.webhook?.endpoint || '（未設定）'}，應為 ${test.webhook?.expected}`} />
           <Check2 ok={!!test.webhook?.active} label="Webhook 啟用" detail={test.webhook?.active ? '已開啟' : '未開啟，請到 LINE Developers 打開「Use webhook」'} />
           <Check2 ok={!!test.webhook?.test?.success} label="LINE 實際連線測試" detail={test.webhook?.test ? `${test.webhook.test.statusCode} ${test.webhook.test.reason}` : test.webhook?.error ?? '—'} />
+          {test.richMenu && (
+            <div className="flex items-start gap-2 px-3 py-2">
+              {test.richMenu.applied ? <CheckCircle2 className="w-4 h-4 text-green-500 mt-0.5 flex-shrink-0" /> : <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />}
+              <span className="text-gray-600 w-28 flex-shrink-0">租客圖文選單</span>
+              <span className="text-gray-500 flex-1">{test.richMenu.applied ? '已套用（查帳單、我已轉帳、報修、我的合約、聯絡房東、使用說明）' : test.richMenu.name ? `目前是「${test.richMenu.name}」` : '尚未套用'}</span>
+              {admin && <button onClick={applyMenu} disabled={busy} className="text-xs text-brand underline whitespace-nowrap disabled:opacity-50">{test.richMenu.applied ? '重新套用' : '套用'}</button>}
+            </div>
+          )}
           {test.quota && <Check2 ok label="本月訊息用量" detail={`${test.quota.used.toLocaleString()}${test.quota.limit ? ` / ${test.quota.limit.toLocaleString()} 則` : ' 則（無上限）'}`} />}
         </div>
       )}

@@ -108,5 +108,7 @@ async function wipeUserData(userId) {
         const tenantIds = (await tx.tenant.findMany({ where: { userId }, select: { id: true } })).map((t) => t.id);
         await deleteTenants(tx, tenantIds, { dropPayments: true });
         await tx.payment.deleteMany({ where: { userId } }); // 匯入對帳單但沒對到合約的入帳
+        await tx.calendarEvent.deleteMany({ where: { userId } });
+        await tx.meterReading.deleteMany({ where: { userId } });
     }, { timeout: 120000 });
 }

@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -8,9 +41,12 @@ exports.getContracts = getContracts;
 exports.createContract = createContract;
 exports.updateContract = updateContract;
 exports.generateSignInvite = generateSignInvite;
+exports.issueSignInvite = issueSignInvite;
 exports.getContractByToken = getContractByToken;
 exports.signContractByToken = signContractByToken;
 exports.getSigning = getSigning;
+exports.renewContractApi = renewContractApi;
+exports.declineRenewalApi = declineRenewalApi;
 const app_1 = require("../app");
 const rentService_1 = require("../services/rentService");
 const lineService_1 = require("../services/lineService");
@@ -60,6 +96,7 @@ async function getContracts(req, res) {
             tenant: true,
             rentRecords: { orderBy: { dueDate: 'desc' }, take: 1 },
             depositRefund: { include: { deductions: true } },
+            renewal: { select: { id: true, startDate: true, endDate: true, monthlyRent: true, status: true, signedAt: true, signToken: true } },
         },
         orderBy: { endDate: 'asc' },
     });
@@ -163,8 +200,14 @@ async function generateSignInvite(req, res) {
         res.status(400).json({ error: '合約已完成簽署' });
         return;
     }
-    const token = crypto_1.default.randomBytes(24).toString('hex');
-    await app_1.prisma.contract.update({ where: { id }, data: { signToken: token } });
+    res.json(await issueSignInvite(id));
+}
+/** 產生簽署連結並用 LINE 傳給租客（續約也共用）。reuseToken：沿用既有連結（提醒用） */
+async function issueSignInvite(id, opts = {}) {
+    const contract = await app_1.prisma.contract.findUniqueOrThrow({ where: { id }, include: { unit: { include: { property: true } }, tenant: true } });
+    const token = opts.reuseToken && contract.signToken ? contract.signToken : crypto_1.default.randomBytes(24).toString('hex');
+    if (token !== contract.signToken)
+        await app_1.prisma.contract.update({ where: { id }, data: { signToken: token } });
     const baseUrl = process.env.APP_URL ?? 'http://localhost:6000';
     const signUrl = `${baseUrl}/sign/${token}`;
     const tenant = contract.tenant;
@@ -172,15 +215,17 @@ async function generateSignInvite(req, res) {
     const propName = contract.unit.property.name;
     let sent = false;
     if (tenant.lineUserId) {
-        const text = `📄 合約簽署邀請\n\n您好 ${tenant.name}，\n房東邀請您簽署 ${propName} ${unitNum} 的租賃合約。\n\n📋 合約期間：${new Date(contract.startDate).toLocaleDateString('zh-TW')} ～ ${new Date(contract.endDate).toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊以下連結完成電子簽署：\n${signUrl}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
+        const text = `📄 ${opts.renewal ? '續約' : '合約'}簽署邀請\n\n您好 ${tenant.name}，\n房東邀請您簽署 ${propName} ${unitNum} 的${opts.renewal ? '續約' : '租賃'}合約。\n\n📋 合約期間：${new Date(contract.startDate).toLocaleDateString('zh-TW')} ～ ${new Date(contract.endDate).toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊以下連結完成電子簽署：\n${signUrl}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
         sent = await (0, lineService_1.sendTenantMessages)(tenant.id, [(0, lineFlex_1.signInviteFlex)({
                 tenantName: tenant.name, room: `${propName} ${unitNum}`, address: contract.unit.property.address,
                 start: contract.startDate, end: contract.endDate, rent: Number(contract.monthlyRent), deposit: Number(contract.depositAmount), url: signUrl,
+                renewal: opts.renewal, reminder: opts.reminder,
             })], text);
     }
     // 重新產生連結 = 重新發送，「已開啟」要從頭算
-    await app_1.prisma.contract.update({ where: { id }, data: { documentSentAt: new Date(), signViewedAt: null } });
-    res.json({ token, signUrl, sent });
+    if (!opts.reuseToken)
+        await app_1.prisma.contract.update({ where: { id }, data: { documentSentAt: new Date(), signViewedAt: null } });
+    return { token, signUrl, sent };
 }
 async function getContractByToken(req, res) {
     const { token } = req.params;
@@ -288,4 +333,28 @@ async function getSigning(req, res) {
         room: `${contract.unit.property.name} ${contract.unit.unitNumber}`,
         tenantName: contract.tenant.name,
     });
+}
+// ── 續約（後台）──────────────────────────────────────────────
+async function renewContractApi(req, res) {
+    const { renewContract } = await Promise.resolve().then(() => __importStar(require('../services/renewalService')));
+    const b = req.body ?? {};
+    const num = (v) => (v === undefined || v === null || v === '' ? undefined : Number(v));
+    const r = await renewContract(req.userId, req.params.id, {
+        monthlyRent: num(b.monthlyRent), months: num(b.months), rentDueDay: num(b.rentDueDay), depositAmount: num(b.depositAmount),
+        sendInvite: b.sendInvite !== false,
+    });
+    if (!r.ok) {
+        res.status(400).json({ error: r.error });
+        return;
+    }
+    res.status(201).json(r);
+}
+async function declineRenewalApi(req, res) {
+    const { declineRenewal } = await Promise.resolve().then(() => __importStar(require('../services/renewalService')));
+    const r = await declineRenewal(req.userId, req.params.id, !!req.body?.notifyTenant, req.authUserId);
+    if (!r.ok) {
+        res.status(400).json({ error: r.error });
+        return;
+    }
+    res.json(r);
 }

@@ -57,7 +57,10 @@ export interface Contract {
   depositAmount: number;
   depositPaid: boolean;
   rentDueDay: number;
-  status: 'ACTIVE' | 'EXPIRED' | 'TERMINATED';
+  status: 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'TERMINATED';
+  renewalStatus?: 'ASKED' | 'RENEWED' | 'DECLINED' | null;
+  renewedFromId?: string | null;
+  renewal?: { id: string; startDate: string; endDate: string; monthlyRent: number; status: string; signedAt: string | null; signToken: string | null } | null;
   notes?: string;
   signToken?: string;
   signedAt?: string;
@@ -97,6 +100,11 @@ export interface MaintenanceRequest {
   resolvedAt?: string;
   cost?: number;
   notes?: string;
+  photos?: string[];
+  category?: string | null;
+  source?: string;
+  scheduledAt?: string | null;
+  rating?: number | null;
   unit?: Unit & { property?: Property };
   tenant?: Tenant;
 }

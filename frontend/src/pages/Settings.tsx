@@ -1,3 +1,4 @@
+import AutomationCard from '../components/AutomationCard';
 import { useEffect, useState } from 'react';
 import { Bell, MessageCircle, Users, UserPlus, Shield, X, Copy, Check, ChevronRight, RefreshCw, Send, Zap, Clock } from 'lucide-react';
 import api from '../api/client';
@@ -268,7 +269,10 @@ export default function Settings() {
 
       {/* Tab: 通知設定 */}
       {tab === 'notifications' && (
-        <NotificationsTab />
+        <>
+          <AutomationCard />
+          <NotificationsTab />
+        </>
       )}
     </div>
   );

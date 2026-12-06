@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
@@ -8,16 +41,19 @@ exports.getBankInfo = getBankInfo;
 exports.updateBankInfo = updateBankInfo;
 exports.getPayPage = getPayPage;
 exports.createTransferReport = createTransferReport;
+exports.notifyLandlordTransfer = notifyLandlordTransfer;
 exports.submitTransferReport = submitTransferReport;
 exports.listTransferReports = listTransferReports;
 exports.applyTransferReport = applyTransferReport;
 exports.confirmTransferReport = confirmTransferReport;
 exports.rejectTransferReport = rejectTransferReport;
+exports.rejectReport = rejectReport;
 const crypto_1 = __importDefault(require("crypto"));
 const app_1 = require("../app");
 const config_1 = require("../config");
 const uploadService_1 = require("../services/uploadService");
 const lineService_1 = require("../services/lineService");
+const lineFlex_1 = require("../services/lineFlex");
 const statementService_1 = require("../services/statementService");
 // 租客回報「我已轉帳」：
 //   1. 管理員在租客頁取得租客專屬付款連結 /pay/:token，傳給租客（免登入）
@@ -142,8 +178,45 @@ async function createTransferReport(tenant, input) {
     });
     const room = contract ? `${contract.unit.property.name} ${contract.unit.unitNumber}` : '';
     const period = chosen ? `${chosen.year}/${String(chosen.month).padStart(2, '0')}` : null;
-    await (0, lineService_1.sendLandlordMessage)(tenant.userId, `💰 租客回報已轉帳${input.source === 'LINE' ? '（LINE）' : ''}\n\n${room ? `${room} ` : ''}${tenant.name}\n金額：${fmt(amount)}\n轉帳日：${dateStr}${last5 ? `\n末五碼：${last5}` : ''}${period ? `\n期別：${period}` : ''}${note ? `\n備註：${note}` : ''}\n\n請對過存摺後到「轉帳回報」確認入帳：\n${config_1.config.appUrl}/finance/transfers`);
+    await notifyLandlordTransfer(report.id, `💰 租客回報已轉帳${input.source === 'LINE' ? '（LINE）' : ''}`);
     return { ok: true, id: report.id, amount, room, period, dateStr };
+}
+/** 轉帳回報卡片給房東：對過存摺直接在 LINE 按「確認入帳」或「金額不對」 */
+async function notifyLandlordTransfer(reportId, title) {
+    const rp = await app_1.prisma.transferReport.findUnique({
+        where: { id: reportId },
+        include: { tenant: true, rentRecord: { include: { contract: { include: { unit: { include: { property: true } } } } } } },
+    });
+    if (!rp)
+        return false;
+    const { isOn } = await Promise.resolve().then(() => __importStar(require('../services/automation')));
+    if (!(await isOn(rp.userId, 'transferCard')))
+        return false;
+    const c = rp.rentRecord?.contract ?? (await activeContract(rp.tenantId));
+    const room = c ? `${c.unit.property.name} ${c.unit.unitNumber}` : '';
+    const period = rp.rentRecord ? `${rp.rentRecord.year}/${String(rp.rentRecord.month).padStart(2, '0')}` : null;
+    const amount = Number(rp.amount);
+    const text = `${title}\n\n${room ? `${room} ` : ''}${rp.tenant.name}\n金額：${fmt(amount)}\n轉帳日：${ymd(rp.transferDate)}${rp.last5 ? `\n末五碼：${rp.last5}` : ''}${period ? `\n期別：${period}` : ''}${rp.note ? `\n備註：${rp.note}` : ''}\n\n請對過存摺後到「轉帳回報」確認入帳：\n${config_1.config.appUrl}/finance/transfers`;
+    return (0, lineService_1.sendLandlordMessages)(rp.userId, [(0, lineFlex_1.flex)(`${title}：${rp.tenant.name} ${fmt(amount)}`, (0, lineFlex_1.card)({
+            title,
+            subtitle: '對過存摺後直接按下方按鈕',
+            tone: 'warning',
+            body: [
+                (0, lineFlex_1.row)('租客', rp.tenant.name),
+                ...(room ? [(0, lineFlex_1.row)('物件', room)] : []),
+                (0, lineFlex_1.row)('金額', fmt(amount), { bold: true, big: true }),
+                (0, lineFlex_1.row)('轉帳日', ymd(rp.transferDate)),
+                ...(rp.last5 ? [(0, lineFlex_1.row)('末五碼', rp.last5)] : []),
+                ...(period ? [(0, lineFlex_1.row)('期別', period)] : []),
+                ...(rp.note ? [(0, lineFlex_1.txt)(rp.note, { size: 'xs', color: '#6B7280', margin: 'md' })] : []),
+                ...(!rp.rentRecordId ? [(0, lineFlex_1.txt)('⚠️ 沒有對應的未繳帳單，請到後台選擇要入帳的租金單。', { size: 'xs', color: '#B91C1C', margin: 'md' })] : []),
+            ],
+            buttons: [
+                ...(rp.rentRecordId ? [(0, lineFlex_1.pbButton)('確認入帳', `act=tr_ok&id=${rp.id}`, true, '確認入帳')] : []),
+                (0, lineFlex_1.pbButton)('金額不對／查無款項', `act=tr_no&id=${rp.id}`),
+                ...(rp.screenshot ? [(0, lineFlex_1.uriButton)('看轉帳截圖', `${config_1.config.appUrl}/api${rp.screenshot}`, false)] : [(0, lineFlex_1.uriButton)('到後台處理', `${config_1.config.appUrl}/finance/transfers`, false)]),
+            ],
+        }))], text);
 }
 // ── 租客（公開，憑 token）：回報已轉帳 ──────────────────────────
 async function submitTransferReport(req, res) {
@@ -281,7 +354,8 @@ async function applyTransferReport(reportId, userId, opts = {}) {
     ]);
     const period = `${record.year}/${String(record.month).padStart(2, '0')}`;
     const remaining = Number(record.amount) - totalPaid;
-    const lineSent = await (0, lineService_1.sendTenantMessage)(report.tenantId, `✅ 已收到款項\n\n${report.tenant.name} 您好，您於 ${ymd(report.transferDate)} 的轉帳 ${fmt(amount)} 已確認入帳（${period} 租金）。${fullyPaid ? '\n本期已繳清，謝謝！' : `\n本期尚餘 ${fmt(remaining)} 未繳。`}`);
+    const { sendRentReceipt } = await Promise.resolve().then(() => __importStar(require('../services/receiptService')));
+    const lineSent = await sendRentReceipt(record.id, amount, report.transferDate);
     return { ok: true, rentStatus: fullyPaid ? 'PAID' : 'PARTIAL', lineSent, rentRecordId: record.id };
 }
 // ── 管理員：確認入帳 → 寫入租金單 + LINE 通知租客 ────────────────
@@ -298,16 +372,23 @@ async function confirmTransferReport(req, res) {
 }
 // ── 管理員：查無款項，退回 ───────────────────────────────────
 async function rejectTransferReport(req, res) {
-    const report = await findOwnPending(req.params.id, req.userId);
-    if (!report) {
-        res.status(404).json({ error: '找不到待確認的回報（可能已處理過）' });
+    const r = await rejectReport(req.params.id, req.userId, req.body.reason);
+    if (!r.ok) {
+        res.status(404).json({ error: r.error });
         return;
     }
-    const reason = String(req.body.reason ?? '').trim().slice(0, 200) || '查無此筆入帳';
+    res.json({ ok: true, lineSent: r.lineSent });
+}
+/** 退回轉帳回報並 LINE 通知租客（後台按鈕、房東在 LINE 按「金額不對」共用） */
+async function rejectReport(id, userId, rawReason) {
+    const report = await findOwnPending(id, userId);
+    if (!report)
+        return { ok: false, error: '找不到待確認的回報（可能已處理過）' };
+    const reason = String(rawReason ?? '').trim().slice(0, 200) || '查無此筆入帳';
     await app_1.prisma.transferReport.update({
         where: { id: report.id },
         data: { status: 'REJECTED', rejectReason: reason, handledAt: new Date() },
     });
     const lineSent = await (0, lineService_1.sendTenantMessage)(report.tenantId, `⚠️ 轉帳回報未通過\n\n${report.tenant.name} 您好，您回報 ${ymd(report.transferDate)} 轉帳 ${fmt(Number(report.amount))}，管理員目前${reason}。\n請確認轉帳是否成功，或直接聯絡管理員。`);
-    res.json({ ok: true, lineSent });
+    return { ok: true, lineSent, tenantName: report.tenant.name, amount: Number(report.amount) };
 }

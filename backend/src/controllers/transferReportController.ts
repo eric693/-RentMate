@@ -4,7 +4,8 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
 import { config } from '../config';
 import { saveBase64Image } from '../services/uploadService';
-import { sendLandlordMessage, sendTenantMessage } from '../services/lineService';
+import { sendLandlordMessage, sendLandlordMessages, sendTenantMessage, sendTenantMessages } from '../services/lineService';
+import { card, flex, row, txt, pbButton, uriButton, receiptFlex } from '../services/lineFlex';
 import { payAccountText } from '../services/statementService';
 
 // 租客回報「我已轉帳」：
@@ -149,11 +150,44 @@ export async function createTransferReport(
 
   const room = contract ? `${contract.unit.property.name} ${contract.unit.unitNumber}` : '';
   const period = chosen ? `${chosen.year}/${String(chosen.month).padStart(2, '0')}` : null;
-  await sendLandlordMessage(
-    tenant.userId,
-    `💰 租客回報已轉帳${input.source === 'LINE' ? '（LINE）' : ''}\n\n${room ? `${room} ` : ''}${tenant.name}\n金額：${fmt(amount)}\n轉帳日：${dateStr}${last5 ? `\n末五碼：${last5}` : ''}${period ? `\n期別：${period}` : ''}${note ? `\n備註：${note}` : ''}\n\n請對過存摺後到「轉帳回報」確認入帳：\n${config.appUrl}/finance/transfers`,
-  );
+  await notifyLandlordTransfer(report.id, `💰 租客回報已轉帳${input.source === 'LINE' ? '（LINE）' : ''}`);
   return { ok: true, id: report.id, amount, room, period, dateStr };
+}
+
+/** 轉帳回報卡片給房東：對過存摺直接在 LINE 按「確認入帳」或「金額不對」 */
+export async function notifyLandlordTransfer(reportId: string, title: string) {
+  const rp = await prisma.transferReport.findUnique({
+    where: { id: reportId },
+    include: { tenant: true, rentRecord: { include: { contract: { include: { unit: { include: { property: true } } } } } } },
+  });
+  if (!rp) return false;
+  const { isOn } = await import('../services/automation');
+  if (!(await isOn(rp.userId, 'transferCard'))) return false;
+  const c = rp.rentRecord?.contract ?? (await activeContract(rp.tenantId));
+  const room = c ? `${c.unit.property.name} ${c.unit.unitNumber}` : '';
+  const period = rp.rentRecord ? `${rp.rentRecord.year}/${String(rp.rentRecord.month).padStart(2, '0')}` : null;
+  const amount = Number(rp.amount);
+  const text = `${title}\n\n${room ? `${room} ` : ''}${rp.tenant.name}\n金額：${fmt(amount)}\n轉帳日：${ymd(rp.transferDate)}${rp.last5 ? `\n末五碼：${rp.last5}` : ''}${period ? `\n期別：${period}` : ''}${rp.note ? `\n備註：${rp.note}` : ''}\n\n請對過存摺後到「轉帳回報」確認入帳：\n${config.appUrl}/finance/transfers`;
+  return sendLandlordMessages(rp.userId, [flex(`${title}：${rp.tenant.name} ${fmt(amount)}`, card({
+    title,
+    subtitle: '對過存摺後直接按下方按鈕',
+    tone: 'warning',
+    body: [
+      row('租客', rp.tenant.name),
+      ...(room ? [row('物件', room)] : []),
+      row('金額', fmt(amount), { bold: true, big: true }),
+      row('轉帳日', ymd(rp.transferDate)),
+      ...(rp.last5 ? [row('末五碼', rp.last5)] : []),
+      ...(period ? [row('期別', period)] : []),
+      ...(rp.note ? [txt(rp.note, { size: 'xs', color: '#6B7280', margin: 'md' })] : []),
+      ...(!rp.rentRecordId ? [txt('⚠️ 沒有對應的未繳帳單，請到後台選擇要入帳的租金單。', { size: 'xs', color: '#B91C1C', margin: 'md' })] : []),
+    ],
+    buttons: [
+      ...(rp.rentRecordId ? [pbButton('確認入帳', `act=tr_ok&id=${rp.id}`, true, '確認入帳')] : []),
+      pbButton('金額不對／查無款項', `act=tr_no&id=${rp.id}`),
+      ...(rp.screenshot ? [uriButton('看轉帳截圖', `${config.appUrl}/api${rp.screenshot}`, false)] : [uriButton('到後台處理', `${config.appUrl}/finance/transfers`, false)]),
+    ],
+  }))], text);
 }
 
 // ── 租客（公開，憑 token）：回報已轉帳 ──────────────────────────
@@ -303,12 +337,8 @@ export async function applyTransferReport(
 
   const period = `${record.year}/${String(record.month).padStart(2, '0')}`;
   const remaining = Number(record.amount) - totalPaid;
-  const lineSent = await sendTenantMessage(
-    report.tenantId,
-    `✅ 已收到款項\n\n${report.tenant.name} 您好，您於 ${ymd(report.transferDate)} 的轉帳 ${fmt(amount)} 已確認入帳（${period} 租金）。${
-      fullyPaid ? '\n本期已繳清，謝謝！' : `\n本期尚餘 ${fmt(remaining)} 未繳。`
-    }`,
-  );
+  const { sendRentReceipt } = await import('../services/receiptService');
+  const lineSent = await sendRentReceipt(record.id, amount, report.transferDate);
   return { ok: true, rentStatus: fullyPaid ? 'PAID' : 'PARTIAL', lineSent, rentRecordId: record.id };
 }
 
@@ -327,12 +357,19 @@ export async function confirmTransferReport(req: AuthRequest, res: Response) {
 
 // ── 管理員：查無款項，退回 ───────────────────────────────────
 export async function rejectTransferReport(req: AuthRequest, res: Response) {
-  const report = await findOwnPending(req.params.id, req.userId!);
-  if (!report) {
-    res.status(404).json({ error: '找不到待確認的回報（可能已處理過）' });
+  const r = await rejectReport(req.params.id, req.userId!, req.body.reason);
+  if (!r.ok) {
+    res.status(404).json({ error: r.error });
     return;
   }
-  const reason = String(req.body.reason ?? '').trim().slice(0, 200) || '查無此筆入帳';
+  res.json({ ok: true, lineSent: r.lineSent });
+}
+
+/** 退回轉帳回報並 LINE 通知租客（後台按鈕、房東在 LINE 按「金額不對」共用） */
+export async function rejectReport(id: string, userId: string, rawReason?: string) {
+  const report = await findOwnPending(id, userId);
+  if (!report) return { ok: false as const, error: '找不到待確認的回報（可能已處理過）' };
+  const reason = String(rawReason ?? '').trim().slice(0, 200) || '查無此筆入帳';
   await prisma.transferReport.update({
     where: { id: report.id },
     data: { status: 'REJECTED', rejectReason: reason, handledAt: new Date() },
@@ -341,5 +378,5 @@ export async function rejectTransferReport(req: AuthRequest, res: Response) {
     report.tenantId,
     `⚠️ 轉帳回報未通過\n\n${report.tenant.name} 您好，您回報 ${ymd(report.transferDate)} 轉帳 ${fmt(Number(report.amount))}，管理員目前${reason}。\n請確認轉帳是否成功，或直接聯絡管理員。`,
   );
-  res.json({ ok: true, lineSent });
+  return { ok: true as const, lineSent, tenantName: report.tenant.name, amount: Number(report.amount) };
 }

@@ -27,7 +27,7 @@ const PATH_MODULES: [RegExp, string][] = [
   [/^\/tenants\/[^/]+\/credit/, 'tenants'],
   [/^\/(tenants|tenant-credit|line\/tenants|messages)/, 'tenants'],
   [/^\/(contracts|handovers|contract-templates)/, 'contracts'],
-  [/^\/(rent-records|rent-alerts|stats|dorm-records|collection-workbench|finance-overview|utility-bills|expenses|payments|prepaid|prepaid-records|tax-export|ai|transfer-reports|statements)/, 'finance'],
+  [/^\/(rent-records|rent-alerts|stats|dorm-records|collection-workbench|finance-overview|utility-bills|expenses|payments|prepaid|prepaid-records|tax-export|ai|transfer-reports|statements|meter-readings)/, 'finance'],
   [/^\/maintenance/, 'maintenance'],
   [/^\/listings/, 'listings'],
   [/^\/roi/, 'roi'],

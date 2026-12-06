@@ -150,11 +150,11 @@ export async function sendTenantStatement(tenantId: string, st: StatementLike & 
  * 這個官方帳號負責哪些房東：房東自己的帳號 → 只有該房東；系統預設帳號 → 沒有自己帳號的房東。
  * 用來限制綁定碼、租客查詢的範圍，避免不同房東的資料互相串到。
  */
-function scopeWhere(ch: Channel) {
+export function scopeWhere(ch: Channel) {
   return ch.ownerId ? { userId: ch.ownerId } : { user: { lineChannel: { is: null } } };
 }
 
-async function reply(ch: Channel, replyToken: string, messages: Msg[], fallbackText?: string) {
+export async function reply(ch: Channel, replyToken: string, messages: Msg[], fallbackText?: string) {
   try {
     await ch.client.replyMessage({ replyToken, messages: messages.slice(0, 5) });
   } catch (err: any) {
@@ -167,7 +167,7 @@ async function reply(ch: Channel, replyToken: string, messages: Msg[], fallbackT
     console.error('LINE reply error:', err?.body ?? err?.message ?? err);
   }
 }
-const replyText = (ch: Channel, token: string, text: string) => reply(ch, token, [textToFlex(text)], text);
+export const replyText = (ch: Channel, token: string, text: string) => reply(ch, token, [textToFlex(text)], text);
 
 export async function handleWebhookEvent(event: line.WebhookEvent, ch: Channel | null = systemChannel()): Promise<void> {
   if (!ch) return;
@@ -222,9 +222,16 @@ export async function handleWebhookEvent(event: line.WebhookEvent, ch: Channel |
       where: { id: tenant.id },
       data: { lineUserId, lineBindingCode: null, lineBindingCodeExpiry: null, lineBoundAt: new Date() },
     });
-    await reply(ch, replyToken, [welcomeFlex(tenant.name, 'tenant')], `✅ 租客綁定成功！${tenant.name} 您好，您現在可以透過 LINE 接收房東通知。`);
+    // 入住須知跟歡迎訊息一起回覆（reply 不佔訊息額度）
+    const guide = tenant.moveInGuideSentAt ? [] : await (await import('./lineReports')).moveInGuideMessages(tenant.userId);
+    await reply(ch, replyToken, [welcomeFlex(tenant.name, 'tenant'), ...guide], `✅ 租客綁定成功！${tenant.name} 您好，您現在可以透過 LINE 接收房東通知。`);
+    if (guide.length) await prisma.tenant.update({ where: { id: tenant.id }, data: { moveInGuideSentAt: new Date() } });
     return;
   }
+
+  // 進行中的流程（報修描述）與「報修」「我的合約」等關鍵字
+  const auto = await import('./lineAutomation');
+  if (await auto.handleAutomationText(ch, lineUserId, text, replyToken)) return;
 
   // 已綁定的租客：查帳單、回報已轉帳
   if (await handleTenantCommand(ch, lineUserId, text, replyToken)) return;
@@ -238,7 +245,7 @@ export async function handleWebhookEvent(event: line.WebhookEvent, ch: Channel |
 }
 
 /** 租客在 LINE 的一般訊息（文字或照片）：存到訊息中心，並 LINE 通知房東 */
-async function forwardTenantMessage(ch: Channel, lineUserId: string, text: string, imagePath: string | null): Promise<boolean> {
+export async function forwardTenantMessage(ch: Channel, lineUserId: string, text: string, imagePath: string | null): Promise<boolean> {
   const tenant = await prisma.tenant.findFirst({
     where: { lineUserId, ...scopeWhere(ch) },
     include: { contracts: { where: { status: 'ACTIVE' }, include: { unit: { include: { property: true } } }, take: 1 } },
@@ -258,7 +265,8 @@ async function forwardTenantMessage(ch: Channel, lineUserId: string, text: strin
     },
   });
   const appUrl = process.env.APP_URL ?? '';
-  await sendLandlordMessage(
+  const { isOn } = await import('./automation');
+  if (await isOn(tenant.userId, 'tenantForward')) await sendLandlordMessage(
     tenant.userId,
     `💬 租客 LINE 訊息\n\n租客：${tenant.name}${room ? `\n物件：${room}` : ''}\n\n${text || '（傳了一張照片）'}${imagePath ? `\n\n照片：\n${appUrl}/api${imagePath}` : ''}\n\n到訊息中心回覆：\n${appUrl}/messages?tenant=${tenant.id}`,
   );
@@ -269,6 +277,8 @@ async function forwardTenantMessage(ch: Channel, lineUserId: string, text: strin
 async function handlePostback(ch: Channel, event: line.PostbackEvent) {
   const lineUserId = event.source.userId;
   if (!lineUserId) return;
+  const auto = await import('./lineAutomation');
+  if (await auto.handleAutomationPostback(ch, event)) return;
   const q = new URLSearchParams(event.postback.data);
   const img = q.get('img') ?? '';
   if (!/^\/uploads\/transfers\/[\w.-]+$/.test(img)) return;
@@ -295,7 +305,7 @@ const HELP_WORDS = /^(說明|選單|功能|help|\?|？)$/i;
 const fmtNT = (n: number) => `NT$${n.toLocaleString()}`;
 const todayTW = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
 
-async function boundTenants(ch: Channel, lineUserId: string) {
+export async function boundTenants(ch: Channel, lineUserId: string) {
   return prisma.tenant.findMany({
     where: { lineUserId, contracts: { some: { status: 'ACTIVE' } }, ...scopeWhere(ch) },
     include: { contracts: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'desc' }, take: 1 } },
@@ -320,7 +330,7 @@ export function parsePaidText(text: string): { amount: number | null; last5: str
   return { amount: amount && amount > 0 ? amount : null, last5 };
 }
 
-async function handleTenantCommand(ch: Channel, lineUserId: string, text: string, replyToken: string): Promise<boolean> {
+export async function handleTenantCommand(ch: Channel, lineUserId: string, text: string, replyToken: string): Promise<boolean> {
   const isBill = BILL_WORDS.test(text);
   const isPaid = PAID_WORDS.test(text);
   const isHelp = HELP_WORDS.test(text);
@@ -329,7 +339,7 @@ async function handleTenantCommand(ch: Channel, lineUserId: string, text: string
   if (!tenants.length) return false; // 不是有合約的租客（可能是房東），走原本流程
 
   if (isHelp) {
-    await reply(ch, replyToken, [helpFlex()], '📋 可以直接傳：\n「帳單」查詢未繳款項與匯款帳號\n「已轉帳 金額 末五碼」回報已轉帳\n轉帳後也可以直接傳轉帳截圖');
+    await reply(ch, replyToken, [helpFlex()], '📋 點聊天室下方「功能選單」，或直接傳：\n「帳單」查詢未繳款項與匯款帳號\n「已轉帳 金額 末五碼」回報已轉帳\n「報修」線上報修');
     return true;
   }
 
@@ -402,6 +412,8 @@ async function handleTenantImage(ch: Channel, event: line.MessageEvent) {
     await replyText(ch, event.replyToken, '⚠️ 圖片下載失敗\n\n請再傳一次，或傳「已轉帳 金額 末五碼」。');
     return;
   }
+  const auto = await import('./lineAutomation');
+  if (await auto.handleRepairImage(ch, lineUserId, dataUrl, event.replyToken)) return;
   const { saveBase64Image } = await import('./uploadService');
   const saved = saveBase64Image(dataUrl, 'transfers');
   if (!saved) {
@@ -423,7 +435,8 @@ async function handleTenantImage(ch: Channel, event: line.MessageEvent) {
   });
   if (recent) {
     await prisma.transferReport.update({ where: { id: recent.id }, data: { screenshot: saved } });
-    await sendLandlordMessage(t.userId, `🧾 租客補傳轉帳截圖\n\n租客：${t.name}\n金額：${fmtNT(Number(recent.amount))}\n\n請到「轉帳回報」查看：\n${process.env.APP_URL ?? ''}/finance/transfers`);
+    const { notifyLandlordTransfer } = await import('../controllers/transferReportController');
+    await notifyLandlordTransfer(recent.id, '🧾 租客補傳轉帳截圖');
     await replyText(ch, event.replyToken, '✅ 已收到轉帳截圖\n\n已附在您的轉帳回報上，房東確認後會再通知您。');
     return;
   }

@@ -1,3 +1,5 @@
+import { getAutomationSettings, saveAutomationSettings, previewReport, listMeterReadings, createMeterReading, updateMeterReading, confirmMeterReading, rejectMeterReading } from '../controllers/automationController';
+import { getReceipt } from '../services/receiptService';
 import { Router } from 'express';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { listModules, listUsers, createUser, updateUser, deleteUser } from '../controllers/userController';
@@ -26,7 +28,7 @@ import { getCharts } from '../controllers/chartsController';
 import { getProperties, createProperty, updateProperty, deleteProperty } from '../controllers/propertyController';
 import { getUnits, createUnit, updateUnit, deleteUnit } from '../controllers/unitController';
 import { getTenants, createTenant, updateTenant, deleteTenant, generateTenantBindingCode } from '../controllers/tenantController';
-import { getContracts, createContract, updateContract, generateSignInvite, getContractByToken, signContractByToken, getSigning } from '../controllers/contractController';
+import { getContracts, createContract, updateContract, generateSignInvite, getContractByToken, signContractByToken, getSigning, renewContractApi, declineRenewalApi } from '../controllers/contractController';
 import { getDepositRefund, upsertDepositRefund, confirmRefund, notifyTenantRefund } from '../controllers/depositRefundController';
 import { listPropertyFiles, uploadPropertyFile, updatePropertyFile, deletePropertyFile, listRecipients, sendMessages, listMessages, unreadCount, markRead } from '../controllers/messageController';
 import { getVacantUnits, addListing, updateListing, deleteListing, getListingKit, saveListingKit, addListingPhoto, removeListingPhoto } from '../controllers/listingController';
@@ -34,7 +36,7 @@ import { getReminderSettings, updateReminderSettings, triggerReminders } from '.
 import { getRentRecords, confirmPayment, markOverdue, sendReminder } from '../controllers/rentController';
 import { getMaintenanceRequests, createMaintenanceRequest, updateMaintenanceRequest } from '../controllers/maintenanceController';
 import { getExpenses, createExpense, deleteExpense, confirmExpense, getExpenseTrend } from '../controllers/expenseController';
-import { webhook, webhookFor, getLineSettings, saveLineSettings, testLineSettings, removeLineSettings, botInfo, getLandlordBinding, generateLandlordBindingCode, unbindLandlord, getTenantBindings } from '../controllers/lineController';
+import { webhook, webhookFor, getLineSettings, saveLineSettings, testLineSettings, applyRichMenu, removeLineSettings, botInfo, getLandlordBinding, generateLandlordBindingCode, unbindLandlord, getTenantBindings } from '../controllers/lineController';
 import { getCalendarEvents } from '../controllers/calendarController';
 import { listSchedule, createEvent, updateEvent, deleteEvent } from '../controllers/scheduleController';
 import { getCollectionWorkbench, getFinanceOverview } from '../controllers/collectionWorkbenchController';
@@ -144,6 +146,8 @@ router.put('/contracts/:id', requireAuth, updateContract);
 router.delete('/contracts/:id', requireAuth, deleteContract);
 router.post('/contracts/:id/sign-invite', requireAuth, generateSignInvite);
 router.get('/contracts/:id/signing', requireAuth, getSigning);
+router.post('/contracts/:id/renew', requireAuth, renewContractApi);
+router.post('/contracts/:id/decline-renewal', requireAuth, declineRenewalApi);
 router.post('/contracts/:id/compliance-check', requireAuth, checkCompliance);
 
 // Handover（點交相冊）
@@ -300,6 +304,16 @@ router.post('/line/webhook/:key', webhookFor);
 router.get('/settings/line', requireAuth, getLineSettings);
 router.put('/settings/line', requireAuth, saveLineSettings);
 router.post('/settings/line/test', requireAuth, testLineSettings);
+router.post('/settings/line/rich-menu', requireAuth, applyRichMenu);
+router.get('/settings/automation', requireAuth, getAutomationSettings);
+router.put('/settings/automation', requireAuth, saveAutomationSettings);
+router.post('/settings/automation/preview', requireAuth, previewReport);
+router.get('/meter-readings', requireAuth, listMeterReadings);
+router.post('/meter-readings', requireAuth, createMeterReading);
+router.put('/meter-readings/:id', requireAuth, updateMeterReading);
+router.post('/meter-readings/:id/confirm', requireAuth, confirmMeterReading);
+router.post('/meter-readings/:id/reject', requireAuth, rejectMeterReading);
+router.get('/receipts/:id', getReceipt); // 公開：憑簽章
 router.delete('/settings/line', requireAuth, removeLineSettings);
 router.get('/line/bot-info', requireAuth, botInfo);
 router.get('/line/binding', requireAuth, getLandlordBinding);

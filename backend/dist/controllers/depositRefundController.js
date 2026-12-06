@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getDepositRefund = getDepositRefund;
 exports.upsertDepositRefund = upsertDepositRefund;
@@ -6,6 +39,7 @@ exports.confirmRefund = confirmRefund;
 exports.notifyTenantRefund = notifyTenantRefund;
 const app_1 = require("../app");
 const lineService_1 = require("../services/lineService");
+const lineFlex_1 = require("../services/lineFlex");
 async function verifyContractOwner(contractId, userId) {
     return app_1.prisma.contract.findFirst({
         where: { id: contractId, unit: { property: { userId } } },
@@ -101,7 +135,17 @@ async function confirmRefund(req, res) {
         data: { status: 'COMPLETED', refundDate: new Date() },
         include: { deductions: true },
     });
-    res.json(updated);
+    // 退款完成 → 自動 LINE 通知租客明細（設定可關閉）
+    let lineSent = false;
+    if (refund.status !== 'COMPLETED') {
+        const { isOn } = await Promise.resolve().then(() => __importStar(require('../services/automation')));
+        if (await isOn(req.userId, 'depositNotice')) {
+            lineSent = await sendDepositNotice(contract, updated);
+            if (lineSent)
+                await app_1.prisma.depositRefund.update({ where: { contractId }, data: { notifiedAt: new Date() } });
+        }
+    }
+    res.json({ ...updated, lineSent });
 }
 async function notifyTenantRefund(req, res) {
     const { contractId } = req.params;
@@ -147,4 +191,24 @@ async function notifyTenantRefund(req, res) {
         data: { notifiedAt: new Date() },
     });
     res.json({ sent, message: sent ? '已透過 LINE 發送明細給租客' : '租客尚未綁定 LINE，請手動告知' });
+}
+async function sendDepositNotice(contract, r) {
+    const NT = (n) => `NT$${Math.round(Number(n)).toLocaleString()}`;
+    const room = `${contract.unit.property.name} ${contract.unit.unitNumber}`;
+    const d = r.refundDate ? new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric' }).format(r.refundDate) : '';
+    const text = `✅ 押金已退還\n\n${contract.tenant.name} 您好，${room} 押金已於 ${d} 退還。\n原始押金：${NT(r.depositAmount)}\n扣款合計：${NT(r.totalDeductions)}\n退還金額：${NT(r.refundAmount)}${r.notes ? `\n備註：${r.notes}` : ''}`;
+    return (0, lineService_1.sendTenantMessages)(contract.tenant.id, [(0, lineFlex_1.flex)(`✅ 押金已退還 ${NT(r.refundAmount)}`, (0, lineFlex_1.card)({
+            title: '✅ 押金已退還',
+            subtitle: room,
+            tone: 'success',
+            body: [
+                (0, lineFlex_1.row)('原始押金', NT(r.depositAmount)),
+                ...r.deductions.slice(0, 8).map((x) => (0, lineFlex_1.row)(`－${x.description}`.slice(0, 16), `-${NT(x.amount)}`, { color: '#B91C1C' })),
+                (0, lineFlex_1.sep)(),
+                (0, lineFlex_1.row)('退還金額', NT(r.refundAmount), { bold: true, big: true, color: '#15803D' }),
+                (0, lineFlex_1.row)('退款日期', d),
+                ...(r.notes ? [(0, lineFlex_1.txt)(r.notes, { size: 'xs', color: '#6B7280', margin: 'md' })] : []),
+                (0, lineFlex_1.txt)('謝謝您的承租，祝一切順利！', { size: 'xs', color: '#6B7280', margin: 'md' }),
+            ],
+        }))], text);
 }

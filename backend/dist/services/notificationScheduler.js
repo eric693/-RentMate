@@ -152,16 +152,30 @@ async function sendContractExpiry(userId, daysBefore) {
     const now = new Date();
     const contracts = await app_1.prisma.contract.findMany({
         where: { status: 'ACTIVE', unit: { property: { userId } } },
-        include: { tenant: true, unit: true },
+        include: { tenant: true, unit: { include: { property: true } }, renewal: true },
     });
+    const { renewalAskFlex } = await Promise.resolve().then(() => __importStar(require('./renewalService')));
     let sent = 0;
     const minDays = daysBefore.length > 0 ? Math.min(...daysBefore) : null;
     for (const contract of contracts) {
         const daysLeft = Math.ceil((contract.endDate.getTime() - now.getTime()) / 86400000);
         if (!daysBefore.includes(daysLeft))
             continue;
-        await (0, lineService_1.sendLandlordMessage)(userId, `📄 合約即將到期\n\n${contract.tenant.name} / ${contract.unit.unitNumber}\n租約到期日：${contract.endDate.toISOString().split('T')[0]}\n剩餘天數：${daysLeft} 天\n\n請確認是否續租並通知租客。`);
-        await (0, lineService_1.sendTenantMessage)(contract.tenant.id, `📄 合約即將到期\n\n${contract.tenant.name} 您好！\n\n您的 ${contract.unit.unitNumber} 號房租約即將到期。\n租約到期日：${contract.endDate.toISOString().split('T')[0]}\n剩餘天數：${daysLeft} 天\n\n如需續租請及早與房東確認，謝謝！`);
+        // 已續約：新約起租日會自動接續，不必提醒也不提早到期
+        if (contract.renewal || contract.renewalStatus === 'RENEWED')
+            continue;
+        if (contract.renewalStatus === 'DECLINED') {
+            await (0, lineService_1.sendLandlordMessage)(userId, `📄 合約即將到期（不續約）\n\n${contract.tenant.name} / ${contract.unit.unitNumber}\n租約到期日：${contract.endDate.toISOString().split('T')[0]}\n剩餘天數：${daysLeft} 天\n\n記得安排點交與刊登空房：\n${process.env.APP_URL ?? ''}/calendar`);
+        }
+        else if (await (await Promise.resolve().then(() => __importStar(require('./automation')))).isOn(userId, 'renewalAsk')) {
+            const ask = renewalAskFlex(contract);
+            await (0, lineService_1.sendLandlordMessages)(userId, [ask.message], ask.text);
+        }
+        else {
+            await (0, lineService_1.sendLandlordMessage)(userId, `📄 合約即將到期\n\n${contract.tenant.name} / ${contract.unit.unitNumber}\n租約到期日：${contract.endDate.toISOString().split('T')[0]}\n剩餘天數：${daysLeft} 天\n\n請確認是否續租並通知租客。`);
+        }
+        if (contract.renewalStatus !== 'DECLINED')
+            await (0, lineService_1.sendTenantMessage)(contract.tenant.id, `📄 合約即將到期\n\n${contract.tenant.name} 您好！\n\n您的 ${contract.unit.unitNumber} 號房租約即將到期。\n租約到期日：${contract.endDate.toISOString().split('T')[0]}\n剩餘天數：${daysLeft} 天\n\n如需續租請及早與房東確認，謝謝！`);
         sent++;
         // 走到設定中最早的那個提醒點才轉狀態，避免使用者把 7 天拿掉後合約永遠不會到期。
         if (minDays !== null && daysLeft === minDays) {
@@ -308,6 +322,47 @@ function startScheduler() {
     node_cron_1.default.schedule('0 9 * * *', () => {
         listingReminders().then((r) => console.log('[scheduler] listing reminders', r)).catch((e) => console.error('[scheduler] listing reminders 失敗', e));
     }, { timezone: TZ });
+    // 續約：凌晨讓起租日到的新約生效（要在 08:00 產生租金單之前）；早上詢問房東、提醒租客簽署
+    node_cron_1.default.schedule('10 0 * * *', () => {
+        Promise.resolve().then(() => __importStar(require('./renewalService'))).then((m) => m.activateRenewals()).then((r) => console.log('[scheduler] renewal activate', r)).catch((e) => console.error('[scheduler] renewal activate 失敗', e));
+    }, { timezone: TZ });
+    node_cron_1.default.schedule('5 9 * * *', async () => {
+        try {
+            const m = await Promise.resolve().then(() => __importStar(require('./renewalService')));
+            console.log('[scheduler] renewal ask', await m.askRenewals(), await m.remindRenewalSign());
+        }
+        catch (e) {
+            console.error('[scheduler] renewal 失敗', e);
+        }
+    }, { timezone: TZ });
+    // 報表：每月 1 日 09:30 月結、每週一 08:30 本週摘要
+    node_cron_1.default.schedule('30 9 1 * *', () => {
+        Promise.resolve().then(() => __importStar(require('./lineReports'))).then((m) => m.sendMonthlyReports()).then((r) => console.log('[scheduler]', r)).catch((e) => console.error('[scheduler] monthly report 失敗', e));
+    }, { timezone: TZ });
+    node_cron_1.default.schedule('30 8 * * 1', () => {
+        Promise.resolve().then(() => __importStar(require('./lineReports'))).then((m) => m.sendWeeklyAgendas()).then((r) => console.log('[scheduler]', r)).catch((e) => console.error('[scheduler] weekly agenda 失敗', e));
+    }, { timezone: TZ });
+    // 每天 10:00：未綁定提醒、退租須知、抄表
+    node_cron_1.default.schedule('0 10 * * *', async () => {
+        try {
+            const rp = await Promise.resolve().then(() => __importStar(require('./lineReports')));
+            const mt = await Promise.resolve().then(() => __importStar(require('./meterService')));
+            console.log('[scheduler]', await rp.sendUnboundReminders(), await rp.sendMoveOutNotices(), await mt.sendMeterRequests());
+        }
+        catch (e) {
+            console.error('[scheduler] daily automation 失敗', e);
+        }
+    }, { timezone: TZ });
+    // 過期的 LINE 對話狀態
+    node_cron_1.default.schedule('17 3 * * *', () => {
+        app_1.prisma.lineSession.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => { });
+    }, { timezone: TZ });
+    // 系統預設官方帳號的圖文選單：啟動時確認是最新版
+    setTimeout(() => {
+        const ch = (0, lineService_1.systemChannel)();
+        if (ch)
+            Promise.resolve().then(() => __importStar(require('./richMenu'))).then((m) => m.ensureRichMenu(ch)).then((r) => console.log('[richmenu] system', r)).catch(() => { });
+    }, 5000);
     // 每分鐘掃一次；實際要不要跑由各規則自己的時間決定。
     node_cron_1.default.schedule('* * * * *', tick, { timezone: TZ });
     console.log('Notification scheduler started (per-user rules, minute tick)');
