@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, XCircle, Clock, Image as ImageIcon, Phone, X } from 'lucide-react';
 import api from '../api/client';
+import HowTo from '../components/HowTo';
 
 export interface TransferReport {
   id: string;
@@ -83,6 +84,8 @@ export default function TransferReports() {
           付款連結在「租客」頁每位租客卡片上的「付款連結」按鈕。
         </p>
       </div>
+
+      <HowTo module="transfers" />
 
       <div className="flex gap-1 bg-white rounded-xl p-1 border border-gray-100 w-fit">
         {TABS.map((t) => (
