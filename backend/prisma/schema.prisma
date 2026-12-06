@@ -32,6 +32,7 @@ model User {
   properties        Property[]
   tenants           Tenant[]
   lineBinding       LineBinding?
+  lineChannel       LineChannel?
   reminderSetting   ReminderSetting?
   notificationRules NotificationRule[]
   contractTemplates ContractTemplate[]
@@ -115,21 +116,23 @@ model Tenant {
 }
 
 model Contract {
-  id            String         @id @default(cuid())
+  id            String             @id @default(cuid())
   unitId        String
   tenantId      String
   startDate     DateTime
   endDate       DateTime
-  monthlyRent   Decimal        @db.Decimal(10, 2)
-  depositAmount Decimal        @db.Decimal(10, 2)
-  depositPaid   Boolean        @default(false)
-  rentDueDay    Int            @default(5)
-  status        ContractStatus @default(ACTIVE)
+  monthlyRent   Decimal            @db.Decimal(10, 2)
+  depositAmount Decimal            @db.Decimal(10, 2)
+  depositPaid   Boolean            @default(false)
+  rentDueDay    Int                @default(5)
+  status        ContractStatus     @default(ACTIVE)
   notes         String?
-  signToken     String?        @unique
+  signToken     String?            @unique
   signedAt      DateTime?
   signerName    String?
-  createdAt     DateTime       @default(now())
+  signViewedAt  DateTime? // 租客第一次開啟簽署連結
+  signature     ContractSignature?
+  createdAt     DateTime           @default(now())
 
   // 合規檢查結果（內政部定型化契約應記載/不得記載事項）
   complianceResult    Json?
@@ -590,7 +593,7 @@ model PropertyFile {
 
 // 系統發給租客的訊息紀錄（LINE 推播）
 model TenantMessage {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   userId      String // 房東（擁有者）id
   senderId    String? // 實際送出的帳號（員工）
   tenantId    String
@@ -598,10 +601,69 @@ model TenantMessage {
   text        String
   attachments Json? // [{ id, name, path, mime }]
   sent        Boolean // LINE 是否送達（沒綁 LINE = false）
-  createdAt   DateTime @default(now())
+  direction   String    @default("OUT") // OUT 系統發給租客／IN 租客在 LINE 回覆
+  readAt      DateTime? // 房東看過租客回覆的時間
+  createdAt   DateTime  @default(now())
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([tenantId])
+}
+
+// 租客線上簽署紀錄：手寫簽名、簽署當下的租約書全文快照、IP 與裝置（存證用，與合約列表分開以免拖慢查詢）
+model ContractSignature {
+  id         String   @id @default(cuid())
+  contractId String   @unique
+  signerName String
+  image      String   @db.Text // 手寫簽名 PNG（data URL）
+  document   String?  @db.Text // 簽署當下的租約書全文
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+}
+
+// 房東自己的 LINE 官方帳號（Messaging API channel）。沒設定的房東用系統預設帳號（.env）。
+// channelSecret、accessToken 以 AES-256-GCM 加密保存，API 不回傳明文。
+model LineChannel {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  channelId     String
+  channelSecret String // 加密
+  accessToken   String    @db.Text // 加密
+  webhookKey    String    @unique // Webhook 網址 /api/line/webhook/<key>
+  basicId       String? // @xxxxxx，測試連線時向 LINE 取得
+  displayName   String?
+  verifiedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// 行事曆自訂行程（帶看、修繕、檢查、簽約…）；租金到期、合約到期等由系統資料自動產生，不存在這裡
+model CalendarEvent {
+  id            String    @id @default(cuid())
+  userId        String // 房東（擁有者）id
+  createdBy     String?
+  title         String
+  type          String    @default("OTHER") // VIEWING 帶看 / REPAIR 修繕 / INSPECTION 檢查 / SIGNING 簽約 / MOVE 入住退租 / OTHER
+  startAt       DateTime
+  endAt         DateTime?
+  allDay        Boolean   @default(false)
+  propertyId    String?
+  unitId        String?
+  tenantId      String?
+  location      String?
+  notes         String?
+  remindMinutes Int? // 提前幾分鐘 LINE 提醒房東；null = 不提醒
+  notifyTenant  Boolean   @default(false) // 建立時與提醒時也通知租客
+  remindedAt    DateTime?
+  done          Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId, startAt])
 }

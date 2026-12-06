@@ -10,9 +10,12 @@ exports.updateContract = updateContract;
 exports.generateSignInvite = generateSignInvite;
 exports.getContractByToken = getContractByToken;
 exports.signContractByToken = signContractByToken;
+exports.getSigning = getSigning;
 const app_1 = require("../app");
 const rentService_1 = require("../services/rentService");
 const lineService_1 = require("../services/lineService");
+const lineFlex_1 = require("../services/lineFlex");
+const contractDocumentService_1 = require("../services/contractDocumentService");
 const aiService_1 = require("../services/aiService");
 const crypto_1 = __importDefault(require("crypto"));
 // 合約合規檢查：依內政部應記載/不得記載事項，產生報告並存入 complianceResult
@@ -170,8 +173,13 @@ async function generateSignInvite(req, res) {
     let sent = false;
     if (tenant.lineUserId) {
         const text = `📄 合約簽署邀請\n\n您好 ${tenant.name}，\n房東邀請您簽署 ${propName} ${unitNum} 的租賃合約。\n\n📋 合約期間：${new Date(contract.startDate).toLocaleDateString('zh-TW')} ～ ${new Date(contract.endDate).toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊以下連結完成電子簽署：\n${signUrl}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
-        sent = await (0, lineService_1.sendTenantMessage)(tenant.id, text);
+        sent = await (0, lineService_1.sendTenantMessages)(tenant.id, [(0, lineFlex_1.signInviteFlex)({
+                tenantName: tenant.name, room: `${propName} ${unitNum}`, address: contract.unit.property.address,
+                start: contract.startDate, end: contract.endDate, rent: Number(contract.monthlyRent), deposit: Number(contract.depositAmount), url: signUrl,
+            })], text);
     }
+    // 重新產生連結 = 重新發送，「已開啟」要從頭算
+    await app_1.prisma.contract.update({ where: { id }, data: { documentSentAt: new Date(), signViewedAt: null } });
     res.json({ token, signUrl, sent });
 }
 async function getContractByToken(req, res) {
@@ -187,7 +195,13 @@ async function getContractByToken(req, res) {
         res.status(404).json({ error: '連結無效或已過期' });
         return;
     }
+    // 第一次開啟連結 → 記錄，後台顯示「租客已開啟」
+    if (!contract.signViewedAt && !contract.signedAt) {
+        await app_1.prisma.contract.update({ where: { id: contract.id }, data: { signViewedAt: new Date() } });
+    }
+    const sig = contract.signedAt ? await app_1.prisma.contractSignature.findUnique({ where: { contractId: contract.id }, select: { image: true } }) : null;
     res.json({
+        signature: sig?.image ?? null,
         id: contract.id,
         signedAt: contract.signedAt,
         signerName: contract.signerName,
@@ -204,12 +218,21 @@ async function getContractByToken(req, res) {
 }
 async function signContractByToken(req, res) {
     const { token } = req.params;
-    const { signerName, agreed } = req.body;
-    if (!agreed || !signerName) {
+    const signerName = String(req.body.signerName ?? '').trim().slice(0, 50);
+    const signature = String(req.body.signature ?? '');
+    if (!req.body.agreed || !signerName) {
         res.status(400).json({ error: '請填寫姓名並確認同意' });
         return;
     }
-    const contract = await app_1.prisma.contract.findUnique({ where: { signToken: token } });
+    // 手寫簽名：前端 canvas 輸出的 PNG
+    if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(signature) || signature.length < 1500 || signature.length > 600000) {
+        res.status(400).json({ error: '請在簽名欄簽名' });
+        return;
+    }
+    const contract = await app_1.prisma.contract.findUnique({
+        where: { signToken: token },
+        include: { tenant: true, unit: { include: { property: true } } },
+    });
     if (!contract) {
         res.status(404).json({ error: '連結無效' });
         return;
@@ -218,9 +241,51 @@ async function signContractByToken(req, res) {
         res.status(400).json({ error: '合約已完成簽署' });
         return;
     }
-    const updated = await app_1.prisma.contract.update({
-        where: { id: contract.id },
-        data: { signedAt: new Date(), signerName },
+    const document = await (0, contractDocumentService_1.renderDocument)(contract.id).catch(() => null);
+    const signedAt = new Date();
+    const ua = String(req.headers['user-agent'] ?? '').slice(0, 300) || null;
+    await app_1.prisma.$transaction([
+        app_1.prisma.contract.update({ where: { id: contract.id }, data: { signedAt, signerName } }),
+        app_1.prisma.contractSignature.upsert({
+            where: { contractId: contract.id },
+            create: { contractId: contract.id, signerName, image: signature, document, ip: req.ip ?? null, userAgent: ua },
+            update: { signerName, image: signature, document, ip: req.ip ?? null, userAgent: ua, createdAt: signedAt },
+        }),
+    ]);
+    const room = `${contract.unit.property.name} ${contract.unit.unitNumber}`;
+    const when = signedAt.toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false });
+    const baseUrl = process.env.APP_URL ?? '';
+    await (0, lineService_1.sendLandlordMessage)(contract.unit.property.userId, `✅ 租客已完成線上簽約\n\n物件：${room}\n租客：${contract.tenant.name}\n簽署人：${signerName}\n簽署時間：${when}\n\n到「合約」查看簽名與已簽署的租約：\n${baseUrl}/contracts`);
+    await (0, lineService_1.sendTenantMessage)(contract.tenantId, `✅ 租約簽署完成\n\n物件：${room}\n簽署人：${signerName}\n簽署時間：${when}\n\n可隨時從以下連結查看已簽署的租約：\n${baseUrl}/sign/${token}`);
+    res.json({ signedAt, message: '簽署完成，感謝您！' });
+}
+/** 後台：簽署狀態與存證（簽名、時間、IP、裝置、簽署當下的租約全文） */
+async function getSigning(req, res) {
+    const contract = await app_1.prisma.contract.findFirst({
+        where: { id: req.params.id, unit: { property: { userId: req.userId } } },
+        include: { signature: true, tenant: true, unit: { include: { property: true } } },
     });
-    res.json({ signedAt: updated.signedAt, message: '簽署完成，感謝您！' });
+    if (!contract) {
+        res.status(404).json({ error: '找不到合約' });
+        return;
+    }
+    const status = contract.signedAt ? 'SIGNED' : contract.signViewedAt ? 'VIEWED' : contract.documentSentAt || contract.signToken ? 'SENT' : 'NOT_SENT';
+    res.json({
+        status,
+        sentAt: contract.documentSentAt,
+        viewedAt: contract.signViewedAt,
+        signedAt: contract.signedAt,
+        signerName: contract.signerName,
+        signUrl: contract.signToken ? `${process.env.APP_URL ?? ''}/sign/${contract.signToken}` : null,
+        tenantLineBound: Boolean(contract.tenant.lineUserId),
+        signature: contract.signature && {
+            image: contract.signature.image,
+            ip: contract.signature.ip,
+            userAgent: contract.signature.userAgent,
+            document: contract.signature.document,
+            createdAt: contract.signature.createdAt,
+        },
+        room: `${contract.unit.property.name} ${contract.unit.unitNumber}`,
+        tenantName: contract.tenant.name,
+    });
 }

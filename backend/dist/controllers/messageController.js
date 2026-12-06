@@ -10,6 +10,8 @@ exports.deletePropertyFile = deletePropertyFile;
 exports.listRecipients = listRecipients;
 exports.sendMessages = sendMessages;
 exports.listMessages = listMessages;
+exports.unreadCount = unreadCount;
+exports.markRead = markRead;
 const crypto_1 = __importDefault(require("crypto"));
 const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
@@ -17,6 +19,7 @@ const app_1 = require("../app");
 const config_1 = require("../config");
 const uploadService_1 = require("../services/uploadService");
 const lineService_1 = require("../services/lineService");
+const lineFlex_1 = require("../services/lineFlex");
 // 房務檔案 ＋ 發訊息給租客（LINE）
 // 流程：房務頁上傳照片／文件 → 勾選檔案「傳給租客」→ 訊息中心選收件人、寫內容 → LINE 推播
 //       照片（JPG／PNG）直接以圖片訊息送出，其他檔案附下載連結；每次發送都留紀錄。
@@ -199,11 +202,26 @@ async function sendMessages(req, res) {
         if (linked.length)
             parts.push(`📎 附件：\n${linked.map((f) => `${f.name}\n${publicUrl(f.path)}`).join('\n')}`);
         const msgs = [];
-        if (parts.length)
-            msgs.push({ type: 'text', text: parts.join('\n\n').slice(0, 4900) });
+        const plain = parts.join('\n\n').slice(0, 4900);
+        if (body || linked.length) {
+            // 卡片：房東名義的通知，附件做成按鈕（超過 3 個的放在內文連結）
+            const btnFiles = linked.slice(0, 3);
+            const extra = linked.slice(3);
+            msgs.push((0, lineFlex_1.flex)(`📢 ${room ?? '房東通知'}：${body.slice(0, 60)}`, (0, lineFlex_1.card)({
+                title: '📢 房東通知',
+                subtitle: room ?? undefined,
+                tone: 'brand',
+                body: [
+                    { type: 'text', text: body || '請查看附件', wrap: true, size: 'sm', color: '#1F2937' },
+                    ...(extra.length ? [{ type: 'text', text: `📎 其他附件：\n${extra.map((f) => `${f.name}\n${publicUrl(f.path)}`).join('\n')}`, wrap: true, size: 'xs', color: '#6B7280', margin: 'lg' }] : []),
+                ],
+                buttons: btnFiles.map((f, i) => (0, lineFlex_1.uriButton)(`📎 ${f.name}`, publicUrl(f.path), i === 0)),
+                note: '有問題可以直接在這裡回覆',
+            })));
+        }
         for (const f of images)
             msgs.push({ type: 'image', originalContentUrl: publicUrl(f.path), previewImageUrl: publicUrl(f.path) });
-        const sent = t.lineUserId ? await (0, lineService_1.sendTenantMessages)(t.id, msgs) : false;
+        const sent = t.lineUserId ? await (0, lineService_1.sendTenantMessages)(t.id, msgs, plain || undefined) : false;
         await app_1.prisma.tenantMessage.create({
             data: {
                 userId: req.userId,
@@ -229,21 +247,36 @@ async function listMessages(req, res) {
     const where = { userId: req.userId };
     if (req.query.tenantId)
         where.tenantId = String(req.query.tenantId);
+    if (req.query.direction === 'IN' || req.query.direction === 'OUT')
+        where.direction = req.query.direction;
     const rows = await app_1.prisma.tenantMessage.findMany({
         where,
         include: { tenant: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
         take: Math.min(Number(req.query.limit) || 300, 1000),
     });
-    // 依批次合併：同一次群發顯示成一筆
+    // 依批次合併：同一次群發顯示成一筆；租客回覆各自一筆
     const batches = new Map();
     for (const r of rows) {
         let b = batches.get(r.batchId);
         if (!b) {
-            b = { batchId: r.batchId, createdAt: r.createdAt, text: r.text, attachments: r.attachments ?? [], recipients: [] };
+            b = { batchId: r.batchId, direction: r.direction, createdAt: r.createdAt, text: r.text, attachments: r.attachments ?? [], unread: r.direction === 'IN' && !r.readAt, recipients: [] };
             batches.set(r.batchId, b);
         }
         b.recipients.push({ tenantId: r.tenantId, name: r.tenant.name, sent: r.sent, text: r.text });
     }
     res.json([...batches.values()]);
+}
+/** 未讀的租客回覆數（側邊欄紅點） */
+async function unreadCount(req, res) {
+    const count = await app_1.prisma.tenantMessage.count({ where: { userId: req.userId, direction: 'IN', readAt: null } });
+    res.json({ count });
+}
+/** 標記租客回覆為已讀（不帶 tenantId = 全部） */
+async function markRead(req, res) {
+    const where = { userId: req.userId, direction: 'IN', readAt: null };
+    if (req.body?.tenantId)
+        where.tenantId = String(req.body.tenantId);
+    const r = await app_1.prisma.tenantMessage.updateMany({ where, data: { readAt: new Date() } });
+    res.json({ updated: r.count });
 }

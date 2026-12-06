@@ -211,7 +211,7 @@ async function sendStatement(req, res) {
         return;
     }
     const st = await (0, statementService_1.buildStatement)(req.params.id);
-    const lineSent = st.lineBound ? await (0, lineService_1.sendTenantMessage)(st.tenantId, st.text) : false;
+    const lineSent = st.lineBound ? await (0, lineService_1.sendTenantStatement)(st.tenantId, st) : false;
     res.json({ ...st, lineSent });
 }
 /** 一次寄出所有有未繳款項的帳單；沒綁 LINE 的回傳文字讓管理員自己轉傳 */
@@ -228,7 +228,7 @@ async function sendAllStatements(req, res) {
     const notSent = [];
     for (const c of contracts) {
         const st = await (0, statementService_1.buildStatement)(c.id);
-        const ok = st.lineBound ? await (0, lineService_1.sendTenantMessage)(st.tenantId, st.text) : false;
+        const ok = st.lineBound ? await (0, lineService_1.sendTenantStatement)(st.tenantId, st) : false;
         if (ok)
             sent++;
         else

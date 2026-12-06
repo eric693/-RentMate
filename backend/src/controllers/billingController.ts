@@ -2,7 +2,7 @@ import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
 import { BANKS, buildStatement, realVirtualAccount } from '../services/statementService';
-import { sendTenantMessage } from '../services/lineService';
+import { sendTenantMessage, sendTenantStatement } from '../services/lineService';
 import { readSheet, guessMapping, importStatement } from '../services/bankImportService';
 import { VA_BANKS, allocateAccount, buildAccount, getRule, normalizeRule, serialDigits, toRule, validateAccount } from '../services/bankVaService';
 
@@ -201,7 +201,7 @@ export async function sendStatement(req: AuthRequest, res: Response) {
     return;
   }
   const st = await buildStatement(req.params.id);
-  const lineSent = st.lineBound ? await sendTenantMessage(st.tenantId, st.text) : false;
+  const lineSent = st.lineBound ? await sendTenantStatement(st.tenantId, st) : false;
   res.json({ ...st, lineSent });
 }
 
@@ -219,7 +219,7 @@ export async function sendAllStatements(req: AuthRequest, res: Response) {
   const notSent: { contractId: string; tenantName: string; room: string; text: string }[] = [];
   for (const c of contracts) {
     const st = await buildStatement(c.id);
-    const ok = st.lineBound ? await sendTenantMessage(st.tenantId, st.text) : false;
+    const ok = st.lineBound ? await sendTenantStatement(st.tenantId, st) : false;
     if (ok) sent++;
     else notSent.push({ contractId: c.id, tenantName: st.tenantName, room: st.room, text: st.text });
   }

@@ -25,6 +25,7 @@ const maintenanceController_1 = require("../controllers/maintenanceController");
 const expenseController_1 = require("../controllers/expenseController");
 const lineController_1 = require("../controllers/lineController");
 const calendarController_1 = require("../controllers/calendarController");
+const scheduleController_1 = require("../controllers/scheduleController");
 const collectionWorkbenchController_1 = require("../controllers/collectionWorkbenchController");
 const roiController_1 = require("../controllers/roiController");
 const taxExportController_1 = require("../controllers/taxExportController");
@@ -103,6 +104,7 @@ router.post('/contracts', auth_1.requireAuth, contractController_1.createContrac
 router.put('/contracts/:id', auth_1.requireAuth, contractController_1.updateContract);
 router.delete('/contracts/:id', auth_1.requireAuth, crudController_1.deleteContract);
 router.post('/contracts/:id/sign-invite', auth_1.requireAuth, contractController_1.generateSignInvite);
+router.get('/contracts/:id/signing', auth_1.requireAuth, contractController_1.getSigning);
 router.post('/contracts/:id/compliance-check', auth_1.requireAuth, contractController_2.checkCompliance);
 // Handover（點交相冊）
 router.get('/contracts/:contractId/handovers', auth_1.requireAuth, handoverController_1.getHandovers);
@@ -151,6 +153,10 @@ router.put('/expenses/:id', auth_1.requireAuth, crudController_1.updateExpense);
 router.get('/expenses/trend', auth_1.requireAuth, expenseController_1.getExpenseTrend);
 // Calendar
 router.get('/calendar', auth_1.requireAuth, calendarController_1.getCalendarEvents);
+router.get('/calendar/schedule', auth_1.requireAuth, scheduleController_1.listSchedule);
+router.post('/calendar/events', auth_1.requireAuth, scheduleController_1.createEvent);
+router.put('/calendar/events/:id', auth_1.requireAuth, scheduleController_1.updateEvent);
+router.delete('/calendar/events/:id', auth_1.requireAuth, scheduleController_1.deleteEvent);
 // Finance
 router.get('/collection-workbench', auth_1.requireAuth, collectionWorkbenchController_1.getCollectionWorkbench);
 router.get('/finance-overview', auth_1.requireAuth, collectionWorkbenchController_1.getFinanceOverview);
@@ -181,6 +187,8 @@ router.put('/property-files/:id', auth_1.requireAuth, messageController_1.update
 router.delete('/property-files/:id', auth_1.requireAuth, messageController_1.deletePropertyFile);
 router.get('/messages/recipients', auth_1.requireAuth, messageController_1.listRecipients);
 router.get('/messages', auth_1.requireAuth, messageController_1.listMessages);
+router.get('/messages/unread', auth_1.requireAuth, messageController_1.unreadCount);
+router.post('/messages/read', auth_1.requireAuth, messageController_1.markRead);
 router.post('/messages', auth_1.requireAuth, messageController_1.sendMessages);
 // Listings (vacant units)
 router.get('/listings/vacant', auth_1.requireAuth, listingController_1.getVacantUnits);
@@ -229,6 +237,12 @@ router.put('/notification-rules/:kind', auth_1.requireAuth, notificationRuleCont
 router.post('/notification-rules/:kind/trigger', auth_1.requireAuth, notificationRuleController_1.triggerNotificationRule);
 // LINE
 router.post('/line/webhook', lineController_1.webhook);
+router.post('/line/webhook/:key', lineController_1.webhookFor);
+router.get('/settings/line', auth_1.requireAuth, lineController_1.getLineSettings);
+router.put('/settings/line', auth_1.requireAuth, lineController_1.saveLineSettings);
+router.post('/settings/line/test', auth_1.requireAuth, lineController_1.testLineSettings);
+router.delete('/settings/line', auth_1.requireAuth, lineController_1.removeLineSettings);
+router.get('/line/bot-info', auth_1.requireAuth, lineController_1.botInfo);
 router.get('/line/binding', auth_1.requireAuth, lineController_1.getLandlordBinding);
 router.post('/line/binding/generate', auth_1.requireAuth, lineController_1.generateLandlordBindingCode);
 router.delete('/line/binding', auth_1.requireAuth, lineController_1.unbindLandlord);

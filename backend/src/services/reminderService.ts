@@ -1,5 +1,5 @@
 import { prisma } from '../app';
-import { sendTenantMessage } from './lineService';
+import { sendTenantMessage, sendTenantStatement } from './lineService';
 import { buildStatement } from './statementService';
 
 export interface ReminderRunOptions {
@@ -99,8 +99,8 @@ export async function runDailyReminders(
         const key = `before_${setting.daysBefore}d`;
         if (!sentKeys.has(key)) {
           // 帳單格式：列出所有未繳期別＋匯款帳號＋付款連結
-          const text = (await buildStatement(record.contractId, `📅 繳租提醒：${propName} ${unitNum}\n租金將於 ${setting.daysBefore} 天後（${dueDate.toLocaleDateString('zh-TW')}）到期`)).text;
-          const ok = await sendTenantMessage(tenant.id, text);
+          const head = `📅 繳租提醒：${propName} ${unitNum}\n租金將於 ${setting.daysBefore} 天後（${dueDate.toLocaleDateString('zh-TW')}）到期`;
+          const ok = await sendTenantStatement(tenant.id, await buildStatement(record.contractId, head), head);
           await prisma.reminderLog.upsert({
             where: { rentRecordId_triggerKey: { rentRecordId: record.id, triggerKey: key } },
             create: { rentRecordId: record.id, triggerKey: key, success: ok },
@@ -114,8 +114,8 @@ export async function runDailyReminders(
       if (opts.only !== 'OVERDUE' && daysUntilDue === 0 && setting.remindOnDue) {
         const key = 'on_due';
         if (!sentKeys.has(key)) {
-          const text = (await buildStatement(record.contractId, `🔔 今日繳租提醒：${propName} ${unitNum}\n租金今天（${dueDate.toLocaleDateString('zh-TW')}）到期`)).text;
-          const ok = await sendTenantMessage(tenant.id, text);
+          const head = `🔔 今日繳租提醒：${propName} ${unitNum}\n租金今天（${dueDate.toLocaleDateString('zh-TW')}）到期`;
+          const ok = await sendTenantStatement(tenant.id, await buildStatement(record.contractId, head), head);
           await prisma.reminderLog.upsert({
             where: { rentRecordId_triggerKey: { rentRecordId: record.id, triggerKey: key } },
             create: { rentRecordId: record.id, triggerKey: key, success: ok },
@@ -133,8 +133,8 @@ export async function runDailyReminders(
         if (shouldSend) {
           const key = `overdue_day${daysOverdue}`;
           if (!sentKeys.has(key)) {
-            const text = (await buildStatement(record.contractId, `⚠️ 租金逾期通知：${propName} ${unitNum}\n已逾期 ${daysOverdue} 天，請盡快繳納`)).text;
-            const ok = await sendTenantMessage(tenant.id, text);
+            const head = `⚠️ 租金逾期通知：${propName} ${unitNum}\n已逾期 ${daysOverdue} 天，請盡快繳納`;
+            const ok = await sendTenantStatement(tenant.id, await buildStatement(record.contractId, head), head);
             await prisma.reminderLog.upsert({
               where: { rentRecordId_triggerKey: { rentRecordId: record.id, triggerKey: key } },
               create: { rentRecordId: record.id, triggerKey: key, success: ok },

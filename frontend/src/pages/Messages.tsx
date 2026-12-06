@@ -21,6 +21,8 @@ interface Recipient {
 }
 interface Batch {
   batchId: string;
+  direction: 'IN' | 'OUT';
+  unread: boolean;
   createdAt: string;
   text: string;
   attachments: { id: string; name: string; path: string; mime: string }[];
@@ -57,6 +59,20 @@ export default function Messages() {
   async function loadHistory() {
     const { data } = await api.get('/messages');
     setHistory(data);
+  }
+  const unread = history.filter((b) => b.unread).length;
+  async function openHistory() {
+    setTab('history');
+    if (unread) {
+      await api.post('/messages/read', {});
+      window.dispatchEvent(new Event('messages-read'));
+    }
+  }
+  function replyTo(tenantId: string) {
+    setSelected([tenantId]);
+    setProperty('');
+    setTab('compose');
+    setTimeout(() => textRef.current?.focus(), 50);
   }
 
   useEffect(() => {
@@ -139,13 +155,16 @@ export default function Messages() {
       <HowTo module="messages" />
 
       <div className="flex gap-1 bg-white rounded-xl p-1 border border-gray-100 w-fit mb-4">
-        {([['compose', '發訊息'], ['history', `發送紀錄${history.length ? `（${history.length}）` : ''}`]] as const).map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={`text-sm px-4 py-1.5 rounded-lg ${tab === k ? 'bg-brand text-white' : 'text-gray-500'}`}>{l}</button>
+        {([['compose', '發訊息'], ['history', '訊息紀錄']] as const).map(([k, l]) => (
+          <button key={k} onClick={() => (k === 'history' ? openHistory() : setTab(k))} className={`text-sm px-4 py-1.5 rounded-lg flex items-center gap-1.5 ${tab === k ? 'bg-brand text-white' : 'text-gray-500'}`}>
+            {l}
+            {k === 'history' && unread > 0 && <span className="text-[10px] bg-red-500 text-white rounded-full px-1.5 leading-4">{unread}</span>}
+          </button>
         ))}
       </div>
 
       {tab === 'history' ? (
-        <History batches={history} />
+        <History batches={history} onReply={replyTo} />
       ) : (
         <div className="grid lg:grid-cols-5 gap-4">
           {/* 收件人 */}
@@ -295,12 +314,34 @@ function ResultModal({ result, onClose }: { result: SendResult; text: string; on
   );
 }
 
-function History({ batches }: { batches: Batch[] }) {
+function History({ batches, onReply }: { batches: Batch[]; onReply: (tenantId: string) => void }) {
   const [open, setOpen] = useState<string | null>(null);
-  if (!batches.length) return <div className="card text-center text-sm text-gray-400 py-10">還沒有發送紀錄</div>;
+  const [filter, setFilter] = useState<'' | 'IN' | 'OUT'>('');
+  if (!batches.length) return <div className="card text-center text-sm text-gray-400 py-10">還沒有訊息紀錄</div>;
+  const shown = batches.filter((b) => !filter || b.direction === filter);
   return (
     <div className="space-y-2">
-      {batches.map((b) => {
+      <div className="flex gap-1 bg-white rounded-lg p-0.5 border border-gray-100 w-fit">
+        {([['', '全部'], ['IN', '租客回覆'], ['OUT', '已發送']] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setFilter(k)} className={`text-xs px-3 py-1 rounded-md ${filter === k ? 'bg-warm text-brand font-medium' : 'text-gray-500'}`}>{l}</button>
+        ))}
+      </div>
+      {shown.map((b) => {
+        if (b.direction === 'IN') {
+          const r = b.recipients[0];
+          const img = b.attachments[0];
+          return (
+            <div key={b.batchId} className={`card !py-3 border-l-4 ${b.unread ? 'border-l-red-400' : 'border-l-[#06C755]'}`}>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium text-gray-700">💬 {r?.name} 在 LINE 回覆{b.unread && <span className="ml-2 text-[10px] bg-red-500 text-white rounded-full px-1.5">新</span>}</span>
+                <span className="text-xs text-gray-400">{new Date(b.createdAt).toLocaleString('zh-TW', { hour12: false })}</span>
+              </div>
+              <div className="text-sm text-gray-600 mt-1 whitespace-pre-wrap">{b.text}</div>
+              {img && <a href={`/api${img.path}`} target="_blank" rel="noreferrer"><img src={`/api${img.path}`} alt="" className="mt-2 max-h-40 rounded-lg border border-gray-100" /></a>}
+              {r && <button onClick={() => onReply(r.tenantId)} className="mt-2 text-xs text-brand flex items-center gap-1"><Send className="w-3 h-3" />回覆 {r.name}</button>}
+            </div>
+          );
+        }
         const sent = b.recipients.filter((r) => r.sent).length;
         return (
           <div key={b.batchId} className="card !py-3">

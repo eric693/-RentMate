@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, FileText, AlertCircle } from 'lucide-react';
 import api from '../api/client';
+import SignaturePad from '../components/SignaturePad';
 
 interface ContractData {
   id: string;
   signedAt?: string;
   signerName?: string;
+  signature?: string | null;
   startDate: string;
   endDate: string;
   monthlyRent: number;
@@ -28,13 +30,15 @@ export default function SignContract() {
   const [signing, setSigning] = useState(false);
   const [done, setDone] = useState(false);
   const [document, setDocument] = useState<string | null>(null);
+  const [signature, setSignature] = useState<string | null>(null);
+  const [signedImage, setSignedImage] = useState<string | null>(null);
 
   useEffect(() => {
     api.get(`/contracts/sign/${token}`)
       .then((r) => {
         setContract(r.data);
         setSignerName(r.data.tenant.name);
-        if (r.data.signedAt) setDone(true);
+        if (r.data.signedAt) { setDone(true); setSignedImage(r.data.signature ?? null); }
       })
       .catch(() => setError('此簽署連結無效或已過期'))
       .finally(() => setLoading(false));
@@ -45,10 +49,12 @@ export default function SignContract() {
   }, [token]);
 
   async function handleSign() {
-    if (!signerName.trim() || !agreed) return;
+    if (!signerName.trim() || !agreed || !signature) return;
     setSigning(true);
     try {
-      await api.post(`/contracts/sign/${token}`, { signerName: signerName.trim(), agreed: true });
+      const { data } = await api.post(`/contracts/sign/${token}`, { signerName: signerName.trim(), agreed: true, signature });
+      setContract((c) => (c ? { ...c, signedAt: data.signedAt, signerName: signerName.trim() } : c));
+      setSignedImage(signature);
       setDone(true);
     } catch (e: any) {
       setError(e.response?.data?.error ?? '簽署失敗，請稍後再試');
@@ -90,6 +96,12 @@ export default function SignContract() {
             <p className="text-xs text-gray-400">
               簽署時間：{new Date(contract.signedAt).toLocaleString('zh-TW')}
             </p>
+          )}
+          {signedImage && (
+            <div className="mt-4 border border-gray-100 rounded-xl p-3">
+              <div className="text-xs text-gray-400 mb-1 text-left">乙方（承租人）簽名</div>
+              <img src={signedImage} alt="簽名" className="max-h-24 mx-auto" />
+            </div>
           )}
           <div className="mt-4 bg-warm rounded-xl p-3 text-left text-xs text-gray-500 space-y-1">
             <div>{contract?.property.name} · {contract?.unit.unitNumber}</div>
@@ -211,6 +223,10 @@ export default function SignContract() {
               placeholder="請輸入您的全名"
             />
           </div>
+          <div className="mb-4">
+            <label className="block text-xs text-gray-500 mb-1.5">乙方（承租人）簽名</label>
+            <SignaturePad onChange={setSignature} />
+          </div>
           <label className="flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"
@@ -226,10 +242,10 @@ export default function SignContract() {
 
         <button
           onClick={handleSign}
-          disabled={!signerName.trim() || !agreed || signing}
+          disabled={!signerName.trim() || !agreed || !signature || signing}
           className="w-full py-3.5 bg-brand text-white font-semibold rounded-2xl text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:bg-brand-dark transition-colors"
         >
-          {signing ? '簽署中...' : '確認簽署合約'}
+          {signing ? '簽署中...' : !signature ? '請先在簽名欄簽名' : !agreed ? '請勾選同意條款' : '確認簽署合約'}
         </button>
 
         <p className="text-center text-xs text-gray-300 mt-4">

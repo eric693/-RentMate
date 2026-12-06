@@ -21,7 +21,7 @@ import {
   Megaphone,
   TrendingUp,
   LineChart,
-  ShieldCheck, MessageCircle } from 'lucide-react';
+  ShieldCheck, MessageCircle, CalendarDays } from 'lucide-react';
 
 const FINANCE_ITEMS = [
   { to: '/finance', label: '財務總覽', exact: true },
@@ -44,6 +44,17 @@ export default function Layout() {
   const location = useLocation();
   const [financeOpen, setFinanceOpen] = useState(location.pathname.startsWith('/finance'));
   const [urgentCount, setUrgentCount] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
+  // 租客在 LINE 的回覆：每分鐘看一次有沒有未讀
+  useEffect(() => {
+    if (!can(user, 'tenants')) return;
+    const load = () => api.get('/messages/unread').then((r) => setUnreadMessages(r.data.count)).catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    const onRead = () => setUnreadMessages(0);
+    window.addEventListener('messages-read', onRead);
+    return () => { clearInterval(t); window.removeEventListener('messages-read', onRead); };
+  }, [user]);
 
   useEffect(() => {
     if (!can(user, 'dashboard')) return;
@@ -110,9 +121,10 @@ export default function Layout() {
         {/* Navigation */}
         <nav className="flex-1 overflow-y-auto px-2 py-1 space-y-0.5">
           {can(user, 'dashboard') && <SidebarLink to="/" label="總覽" icon={LayoutDashboard} exact />}
+          {can(user, 'dashboard') && <SidebarLink to="/calendar" label="行事曆" icon={CalendarDays} />}
           {can(user, 'properties') && <SidebarLink to="/properties" label="房務" icon={Building2} />}
           {can(user, 'tenants') && <SidebarLink to="/tenants" label="租客" icon={Users} />}
-          {can(user, 'tenants') && <SidebarLink to="/messages" label="訊息中心" icon={MessageCircle} />}
+          {can(user, 'tenants') && <SidebarLink to="/messages" label="訊息中心" icon={MessageCircle} badge={unreadMessages} />}
 
           {/* 帳務 submenu */}
           {can(user, 'finance') && <div>
@@ -211,7 +223,7 @@ export default function Layout() {
   );
 }
 
-function SidebarLink({ to, label, icon: Icon, exact }: { to: string; label: string; icon: React.FC<{className?: string}>; exact?: boolean }) {
+function SidebarLink({ to, label, icon: Icon, exact, badge }: { to: string; label: string; icon: React.FC<{className?: string}>; exact?: boolean; badge?: number }) {
   return (
     <NavLink
       to={to}
@@ -224,6 +236,7 @@ function SidebarLink({ to, label, icon: Icon, exact }: { to: string; label: stri
     >
       <Icon className="w-4 h-4" />
       {label}
+      {!!badge && <span className="ml-auto text-[10px] min-w-[18px] h-[18px] px-1 bg-red-500 text-white rounded-full flex items-center justify-center font-bold">{badge > 99 ? '99+' : badge}</span>}
     </NavLink>
   );
 }

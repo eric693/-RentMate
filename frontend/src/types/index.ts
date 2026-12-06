@@ -61,6 +61,8 @@ export interface Contract {
   notes?: string;
   signToken?: string;
   signedAt?: string;
+  signViewedAt?: string | null;
+  documentSentAt?: string | null;
   signerName?: string;
   unit?: Unit & { property?: Property };
   tenant?: Tenant;

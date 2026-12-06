@@ -8,6 +8,7 @@ import { prisma, UPLOAD_DIR } from '../app';
 import { config } from '../config';
 import { saveBase64File } from '../services/uploadService';
 import { sendTenantMessages } from '../services/lineService';
+import { card, flex, uriButton } from '../services/lineFlex';
 
 // 房務檔案 ＋ 發訊息給租客（LINE）
 // 流程：房務頁上傳照片／文件 → 勾選檔案「傳給租客」→ 訊息中心選收件人、寫內容 → LINE 推播
@@ -162,9 +163,25 @@ export async function sendMessages(req: AuthRequest, res: Response) {
     if (body) parts.push(body);
     if (linked.length) parts.push(`📎 附件：\n${linked.map((f) => `${f.name}\n${publicUrl(f.path)}`).join('\n')}`);
     const msgs: line.messagingApi.Message[] = [];
-    if (parts.length) msgs.push({ type: 'text', text: parts.join('\n\n').slice(0, 4900) });
+    const plain = parts.join('\n\n').slice(0, 4900);
+    if (body || linked.length) {
+      // 卡片：房東名義的通知，附件做成按鈕（超過 3 個的放在內文連結）
+      const btnFiles = linked.slice(0, 3);
+      const extra = linked.slice(3);
+      msgs.push(flex(`📢 ${room ?? '房東通知'}：${body.slice(0, 60)}`, card({
+        title: '📢 房東通知',
+        subtitle: room ?? undefined,
+        tone: 'brand',
+        body: [
+          { type: 'text', text: body || '請查看附件', wrap: true, size: 'sm', color: '#1F2937' },
+          ...(extra.length ? [{ type: 'text' as const, text: `📎 其他附件：\n${extra.map((f) => `${f.name}\n${publicUrl(f.path)}`).join('\n')}`, wrap: true, size: 'xs' as const, color: '#6B7280', margin: 'lg' as const }] : []),
+        ],
+        buttons: btnFiles.map((f, i) => uriButton(`📎 ${f.name}`, publicUrl(f.path), i === 0)),
+        note: '有問題可以直接在這裡回覆',
+      })));
+    }
     for (const f of images) msgs.push({ type: 'image', originalContentUrl: publicUrl(f.path), previewImageUrl: publicUrl(f.path) });
-    const sent = t.lineUserId ? await sendTenantMessages(t.id, msgs) : false;
+    const sent = t.lineUserId ? await sendTenantMessages(t.id, msgs, plain || undefined) : false;
     await prisma.tenantMessage.create({
       data: {
         userId: req.userId!,
@@ -190,21 +207,36 @@ export async function sendMessages(req: AuthRequest, res: Response) {
 export async function listMessages(req: AuthRequest, res: Response) {
   const where: any = { userId: req.userId! };
   if (req.query.tenantId) where.tenantId = String(req.query.tenantId);
+  if (req.query.direction === 'IN' || req.query.direction === 'OUT') where.direction = req.query.direction;
   const rows = await prisma.tenantMessage.findMany({
     where,
     include: { tenant: { select: { name: true } } },
     orderBy: { createdAt: 'desc' },
     take: Math.min(Number(req.query.limit) || 300, 1000),
   });
-  // 依批次合併：同一次群發顯示成一筆
+  // 依批次合併：同一次群發顯示成一筆；租客回覆各自一筆
   const batches = new Map<string, any>();
   for (const r of rows) {
     let b = batches.get(r.batchId);
     if (!b) {
-      b = { batchId: r.batchId, createdAt: r.createdAt, text: r.text, attachments: r.attachments ?? [], recipients: [] as any[] };
+      b = { batchId: r.batchId, direction: r.direction, createdAt: r.createdAt, text: r.text, attachments: r.attachments ?? [], unread: r.direction === 'IN' && !r.readAt, recipients: [] as any[] };
       batches.set(r.batchId, b);
     }
     b.recipients.push({ tenantId: r.tenantId, name: r.tenant.name, sent: r.sent, text: r.text });
   }
   res.json([...batches.values()]);
+}
+
+/** 未讀的租客回覆數（側邊欄紅點） */
+export async function unreadCount(req: AuthRequest, res: Response) {
+  const count = await prisma.tenantMessage.count({ where: { userId: req.userId!, direction: 'IN', readAt: null } });
+  res.json({ count });
+}
+
+/** 標記租客回覆為已讀（不帶 tenantId = 全部） */
+export async function markRead(req: AuthRequest, res: Response) {
+  const where: any = { userId: req.userId!, direction: 'IN', readAt: null };
+  if (req.body?.tenantId) where.tenantId = String(req.body.tenantId);
+  const r = await prisma.tenantMessage.updateMany({ where, data: { readAt: new Date() } });
+  res.json({ updated: r.count });
 }

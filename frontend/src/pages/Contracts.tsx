@@ -7,6 +7,7 @@ import ComplianceModal from '../components/ComplianceModal';
 import HandoverModal from '../components/HandoverModal';
 import ContractDocumentModal from '../components/ContractDocumentModal';
 import HowTo from '../components/HowTo';
+import SigningModal, { SIGN_STATUS, signStatusOf } from '../components/SigningModal';
 import { BankAccountModal, StatementModal, SendAllStatementsButton } from '../components/BillingModals';
 
 type FilterType = 'all' | 'active' | 'expiring' | 'expired' | 'terminated';
@@ -28,6 +29,7 @@ export default function Contracts() {
   const [documentModal, setDocumentModal] = useState<Contract | null>(null);
   const [editContract, setEditContract] = useState<Contract | null>(null);
   const [bankModal, setBankModal] = useState<Contract | null>(null);
+  const [signingModal, setSigningModal] = useState<string | null>(null);
   const [statementModal, setStatementModal] = useState<Contract | null>(null);
 
   useEffect(() => { fetchAll(); }, []);
@@ -62,6 +64,7 @@ export default function Contracts() {
     try {
       const r = await api.post(`/contracts/${id}/sign-invite`);
       setSignResult({ contractId: id, signUrl: r.data.signUrl, sent: r.data.sent });
+      fetchAll();
     } catch (e: any) {
       alert(e.response?.data?.error ?? '發送失敗');
     } finally {
@@ -242,17 +245,17 @@ export default function Contracts() {
                 )}
 
                 {/* Sign status */}
-                {c.signedAt ? (
-                  <div className="flex items-center gap-1.5 text-xs text-green-600 bg-green-50 rounded-lg px-2.5 py-1.5 mb-2 w-fit">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    已電子簽署 · {new Date(c.signedAt).toLocaleDateString('zh-TW')}
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 text-xs text-gray-400 bg-gray-50 rounded-lg px-2.5 py-1.5 mb-2 w-fit">
-                    <FileSignature className="w-3.5 h-3.5" />
-                    尚未簽署
-                  </div>
-                )}
+                {(() => {
+                  const st = signStatusOf(c);
+                  return (
+                    <button onClick={() => setSigningModal(c.id)} title="查看簽約紀錄、簽名與存證"
+                      className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 mb-2 w-fit hover:opacity-80 ${SIGN_STATUS[st].cls}`}>
+                      {st === 'SIGNED' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <FileSignature className="w-3.5 h-3.5" />}
+                      {st === 'SIGNED' ? `已電子簽署 · ${new Date(c.signedAt!).toLocaleDateString('zh-TW')}` : SIGN_STATUS[st].label}
+                      <span className="underline underline-offset-2 ml-1">紀錄</span>
+                    </button>
+                  );
+                })()}
 
                 {/* Deposit refund status badge */}
                 {c.depositRefund && (
@@ -422,6 +425,13 @@ export default function Contracts() {
         <ContractDocumentModal contract={documentModal} onClose={() => setDocumentModal(null)} />
       )}
 
+      {signingModal && (
+        <SigningModal
+          contractId={signingModal}
+          onClose={() => setSigningModal(null)}
+          onResend={async () => { const id = signingModal; setSigningModal(null); await sendSignInvite(id); }}
+        />
+      )}
       {bankModal && (
         <BankAccountModal
           contractId={bankModal.id}

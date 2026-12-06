@@ -84,7 +84,15 @@ async function main() {
   const signToken = sign.data?.token;
   await call('GET', `/contracts/sign/${signToken}`, { label: '/contracts/sign/:token' });
   await call('GET', `/contracts/sign/${signToken}/document`, { label: '/contracts/sign/:token/document' });
-  await call('POST', `/contracts/sign/${signToken}`, { body: { signerName: '租客甲', agreed: true }, label: 'POST /contracts/sign/:token' });
+  const st0 = (await call('GET', `/contracts/${C1}/signing`, { token: T, label: '/contracts/:id/signing (已開啟)' })).data;
+  results.push({ ok: st0?.status === 'VIEWED' && !!st0.sentAt && !!st0.viewedAt, method: 'CHECK', path: '簽署狀態：已發送→已開啟', status: st0?.status, ms: 0, error: '' });
+  await call('POST', `/contracts/sign/${signToken}`, { body: { signerName: '租客甲', agreed: true }, expect: [400], label: 'POST /contracts/sign/:token (沒簽名)' });
+  // 手寫簽名（canvas PNG）；用夠大的 PNG 模擬
+  const sigPng = 'data:image/png;base64,' + Buffer.alloc(2400, 7).toString('base64');
+  await call('POST', `/contracts/sign/${signToken}`, { body: { signerName: '租客甲', agreed: true, signature: sigPng }, label: 'POST /contracts/sign/:token' });
+  await call('POST', `/contracts/sign/${signToken}`, { body: { signerName: '租客甲', agreed: true, signature: sigPng }, expect: [400], label: 'POST /contracts/sign/:token (重複簽)' });
+  const st1 = (await call('GET', `/contracts/${C1}/signing`, { token: T })).data;
+  results.push({ ok: st1?.status === 'SIGNED' && st1.signature?.image === sigPng && !!st1.signature?.document && st1.signerName === '租客甲', method: 'CHECK', path: '簽署存證（簽名、租約快照）', status: st1?.status, ms: 0, error: '' });
   await call('POST', `/contracts/${C1}/compliance-check`, { token: T });
 
   // 租約書與範本
@@ -220,6 +228,36 @@ async function main() {
   await call('DELETE', `/property-files/${pf.data?.id}`, { token: T });
   const ch = await call('GET', '/dashboard/charts', { token: T });
   results.push({ ok: ch.data?.occupancy?.length === 2 && ch.data?.incomeExpense?.length === 12 && ch.data?.contractExpiry?.length === 12 && Array.isArray(ch.data?.byProperty), method: 'CHECK', path: '總覽圖表資料', status: ch.status, ms: 0, error: '' });
+
+  // ── 行事曆 ──
+  const day = new Date(Date.now() + 3 * 864e5);
+  await call('POST', '/calendar/events', { token: T, body: { title: '', startAt: day.toISOString() }, expect: [400], label: '/calendar/events (沒標題)' });
+  await call('POST', '/calendar/events', { token: T, body: { title: 'x', startAt: day.toISOString(), unitId: 'nope' }, expect: [400], label: '/calendar/events (別人的房間)' });
+  const ev = await call('POST', '/calendar/events', { token: T, body: { title: '帶看 101', type: 'VIEWING', startAt: day.toISOString(), unitId: U1, remindMinutes: 60, notifyTenant: true } });
+  results.push({ ok: ev.data?.propertyId === P && ev.data?.tenantId === T1 && ev.data?.notifyTenant === true, method: 'CHECK', path: '行程選房間自動帶入物件與現任租客', status: ev.status, ms: 0, error: '' });
+  const moved = new Date(day.getTime() + 2 * 864e5);
+  const evm = await call('PUT', `/calendar/events/${ev.data?.id}`, { token: T, body: { startAt: moved.toISOString() } });
+  results.push({ ok: evm.data?.title === '帶看 101' && new Date(evm.data?.startAt).getTime() === moved.getTime() && evm.data?.remindMinutes === 60, method: 'CHECK', path: '拖曳改日期保留其他欄位', status: evm.status, ms: 0, error: '' });
+  await call('PUT', `/calendar/events/${ev.data?.id}`, { token: T, body: { done: true } });
+  const from = new Date(Date.now() - 40 * 864e5).toISOString();
+  const to = new Date(Date.now() + 50 * 864e5).toISOString();
+  const sch = await call('GET', `/calendar/schedule?from=${from}&to=${to}`, { token: T });
+  results.push({ ok: sch.data?.some((i) => i.kind === 'EVENT' && i.done && i.room) && sch.data?.some((i) => i.kind === 'RENT'), method: 'CHECK', path: '行事曆含自訂行程與收租', status: sch.data?.length, ms: 0, error: '' });
+  await call('GET', '/calendar/schedule?from=x&to=y', { token: T, expect: [400], label: '/calendar/schedule (日期錯)' });
+  await call('DELETE', `/calendar/events/${ev.data?.id}`, { token: T });
+  await call('DELETE', `/calendar/events/${ev.data?.id}`, { token: T, expect: [404], label: '/calendar/events/:id (已刪除)' });
+
+  // ── LINE 設定（只測驗證，不呼叫 LINE）──
+  const ls = await call('GET', '/settings/line', { token: T });
+  results.push({ ok: ['OWN', 'SYSTEM', 'NONE'].includes(ls.data?.mode) && /\/api\/line\/webhook$/.test(ls.data?.systemWebhookUrl ?? ''), method: 'CHECK', path: 'LINE 設定狀態', status: ls.data?.mode, ms: 0, error: '' });
+  await call('PUT', '/settings/line', { token: T, body: { channelId: 'abc', channelSecret: 'x', accessToken: 'y' }, expect: [400], label: '/settings/line (Channel ID 錯)' });
+  await call('PUT', '/settings/line', { token: T, body: { channelId: '2001234567', channelSecret: 'x', accessToken: 'y' }, expect: [400], label: '/settings/line (secret 錯)' });
+  await call('PUT', '/settings/line', { token: T, body: { channelId: '2001234567', channelSecret: '0123456789abcdef0123456789abcdef', accessToken: 'short' }, expect: [400], label: '/settings/line (token 太短)' });
+  await call('POST', '/line/webhook/nope', { body: { events: [] }, expect: [404], label: '/line/webhook/:key (不存在)' });
+  await call('POST', '/line/webhook', { body: { events: [] }, expect: [401], label: '/line/webhook (簽章錯)' });
+  const ur = await call('GET', '/messages/unread', { token: T });
+  results.push({ ok: typeof ur.data?.count === 'number', method: 'CHECK', path: '未讀租客回覆數', status: ur.data?.count, ms: 0, error: '' });
+  await call('POST', '/messages/read', { token: T, body: {} });
 
   // ── 金流對帳 ──
   await call('GET', `/contracts/${C2}/virtual-account`, { token: T });

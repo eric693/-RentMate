@@ -2,7 +2,8 @@ import crypto from 'crypto';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
-import { sendTenantMessage } from '../services/lineService';
+import { sendTenantMessages } from '../services/lineService';
+import { signInviteFlex } from '../services/lineFlex';
 import {
   getDocument,
   renderDocument,
@@ -105,7 +106,11 @@ export async function sendContractDocument(req: AuthRequest, res: Response) {
     ? `📄 租約書\n\n${contract.tenant.name} 您好，\n以下是 ${propName} ${unitNum} 的租賃契約內容，供您留存查閱。\n\n${link}`
     : `📄 租約書與簽署邀請\n\n${contract.tenant.name} 您好，\n房東已備妥 ${propName} ${unitNum} 的租賃契約。\n\n📋 租期：${contract.startDate.toLocaleDateString('zh-TW')} ～ ${contract.endDate.toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊連結詳閱條款並完成電子簽署：\n${link}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
 
-  const sent = await sendTenantMessage(contract.tenant.id, text);
+  const sent = await sendTenantMessages(contract.tenant.id, [signInviteFlex({
+    tenantName: contract.tenant.name, room: `${propName} ${unitNum}`, address: contract.unit.property.address,
+    start: contract.startDate, end: contract.endDate, rent: Number(contract.monthlyRent), deposit: Number(contract.depositAmount),
+    url: link, signed: Boolean(contract.signedAt),
+  })], text);
   if (!sent) {
     res.status(502).json({ error: 'LINE 傳送失敗，請稍後再試' });
     return;
@@ -113,7 +118,7 @@ export async function sendContractDocument(req: AuthRequest, res: Response) {
 
   await prisma.contract.update({
     where: { id: contract.id },
-    data: { documentSentAt: new Date() },
+    data: { documentSentAt: new Date(), ...(contract.signedAt ? {} : { signViewedAt: null }) },
   });
   res.json({ message: `已傳送給 ${contract.tenant.name}`, link, signed: Boolean(contract.signedAt) });
 }

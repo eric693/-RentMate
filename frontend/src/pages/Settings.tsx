@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Bell, MessageCircle, Users, UserPlus, Shield, X, Copy, Check, ChevronRight, RefreshCw, Send, Zap, Clock } from 'lucide-react';
 import api from '../api/client';
+import LineOfficialCard, { useBotInfo, tenantInviteText } from '../components/LineOfficial';
+import LineSettingsCard from '../components/LineSettingsCard';
 import { useAuth } from '../context/AuthContext';
 import HowTo from '../components/HowTo';
 import { Link } from 'react-router-dom';
@@ -40,6 +42,7 @@ export default function Settings() {
   const [tenantBindings, setTenantBindings] = useState<TenantBinding[]>([]);
   const [generatedCode, setGeneratedCode] = useState<{ code: string; expiry: string } | null>(null);
   const [tenantCodes, setTenantCodes] = useState<Record<string, { code: string; expiry: string }>>({});
+  const bot = useBotInfo();
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
 
@@ -127,6 +130,7 @@ export default function Settings() {
             </div>
           </div>
 
+          <LineSettingsCard />
           <BankInfoCard />
           <FubonVaCard />
 
@@ -179,10 +183,11 @@ export default function Settings() {
                     {copied ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4 text-gray-500" />}
                   </button>
                 </div>
-                <p className="text-xs text-yellow-700 text-center">請將此綁定碼傳送至 LINE Bot</p>
+                <p className="text-xs text-yellow-700 text-center">請加入下方 LINE 官方帳號，並傳送這組綁定碼</p>
                 <p className="text-xs text-gray-400 text-center mt-1">
                   有效期限：{new Date(generatedCode.expiry).toLocaleString('zh-TW')}
                 </p>
+                <div className="mt-3"><LineOfficialCard code={generatedCode.code} /></div>
                 <LineInstructions />
               </div>
             )}
@@ -238,9 +243,13 @@ export default function Settings() {
                             <p className="text-xs text-blue-700">邀請碼：<span className="font-bold font-mono text-base tracking-widest">{code.code}</span></p>
                             <p className="text-xs text-gray-400">有效至 {new Date(code.expiry).toLocaleString('zh-TW')}</p>
                           </div>
-                          <button onClick={() => copyCode(code.code)} className="p-1 rounded bg-white border border-blue-100">
-                            {copied ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}
-                          </button>
+                          <div className="flex gap-1.5">
+                            <button onClick={() => copyCode(code.code)} title="只複製邀請碼" className="p-1 rounded bg-white border border-blue-100">
+                              {copied ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5 text-gray-400" />}
+                            </button>
+                            <button onClick={() => { navigator.clipboard.writeText(tenantInviteText(bot, t.name, code.code)); alert('已複製邀請訊息，貼到 LINE 或簡訊傳給租客即可。'); }}
+                              className="text-xs px-2 py-1 rounded bg-white border border-blue-100 text-blue-700">複製邀請訊息</button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -725,10 +734,11 @@ function NotificationsTab() {
           <span className="text-sm font-semibold text-brand">LINE Bot 使用說明</span>
         </div>
         <ol className="text-xs text-gray-600 space-y-1.5 list-decimal list-inside">
-          <li>開啟 LINE，搜尋並加入 <strong>RentMate Bot</strong></li>
+          <li>開啟 LINE，掃描下方 QR code 或搜尋 ID 加入官方帳號</li>
           <li>在聊天室輸入您在「帳號設定」中產生的 8 位綁定碼</li>
           <li>收到確認訊息後即完成綁定，自動通知即時生效</li>
         </ol>
+        <div className="mt-3"><LineOfficialCard /></div>
       </div>
     </div>
   );
@@ -739,8 +749,8 @@ function LineInstructions() {
     <div className="mt-3 border-t border-yellow-200 pt-3">
       <p className="text-xs font-medium text-yellow-800 mb-1">使用步驟：</p>
       <ol className="text-xs text-yellow-700 space-y-1 list-decimal list-inside">
-        <li>開啟 LINE，搜尋並加入 RentMate Bot</li>
-        <li>在聊天室輸入上方的 8 位綁定碼</li>
+        <li>掃描上方 QR code 或點「加入好友」，加入官方帳號</li>
+        <li>按「開啟 LINE 並帶入綁定碼」直接送出，或在聊天室輸入上方的 8 位綁定碼</li>
         <li>收到確認訊息後即完成綁定</li>
       </ol>
     </div>

@@ -26,16 +26,17 @@ import { getCharts } from '../controllers/chartsController';
 import { getProperties, createProperty, updateProperty, deleteProperty } from '../controllers/propertyController';
 import { getUnits, createUnit, updateUnit, deleteUnit } from '../controllers/unitController';
 import { getTenants, createTenant, updateTenant, deleteTenant, generateTenantBindingCode } from '../controllers/tenantController';
-import { getContracts, createContract, updateContract, generateSignInvite, getContractByToken, signContractByToken } from '../controllers/contractController';
+import { getContracts, createContract, updateContract, generateSignInvite, getContractByToken, signContractByToken, getSigning } from '../controllers/contractController';
 import { getDepositRefund, upsertDepositRefund, confirmRefund, notifyTenantRefund } from '../controllers/depositRefundController';
-import { listPropertyFiles, uploadPropertyFile, updatePropertyFile, deletePropertyFile, listRecipients, sendMessages, listMessages } from '../controllers/messageController';
+import { listPropertyFiles, uploadPropertyFile, updatePropertyFile, deletePropertyFile, listRecipients, sendMessages, listMessages, unreadCount, markRead } from '../controllers/messageController';
 import { getVacantUnits, addListing, updateListing, deleteListing, getListingKit, saveListingKit, addListingPhoto, removeListingPhoto } from '../controllers/listingController';
 import { getReminderSettings, updateReminderSettings, triggerReminders } from '../controllers/reminderController';
 import { getRentRecords, confirmPayment, markOverdue, sendReminder } from '../controllers/rentController';
 import { getMaintenanceRequests, createMaintenanceRequest, updateMaintenanceRequest } from '../controllers/maintenanceController';
 import { getExpenses, createExpense, deleteExpense, confirmExpense, getExpenseTrend } from '../controllers/expenseController';
-import { webhook, getLandlordBinding, generateLandlordBindingCode, unbindLandlord, getTenantBindings } from '../controllers/lineController';
+import { webhook, webhookFor, getLineSettings, saveLineSettings, testLineSettings, removeLineSettings, botInfo, getLandlordBinding, generateLandlordBindingCode, unbindLandlord, getTenantBindings } from '../controllers/lineController';
 import { getCalendarEvents } from '../controllers/calendarController';
+import { listSchedule, createEvent, updateEvent, deleteEvent } from '../controllers/scheduleController';
 import { getCollectionWorkbench, getFinanceOverview } from '../controllers/collectionWorkbenchController';
 import { getROIAnalysis } from '../controllers/roiController';
 import { exportTaxReport } from '../controllers/taxExportController';
@@ -142,6 +143,7 @@ router.post('/contracts', requireAuth, createContract);
 router.put('/contracts/:id', requireAuth, updateContract);
 router.delete('/contracts/:id', requireAuth, deleteContract);
 router.post('/contracts/:id/sign-invite', requireAuth, generateSignInvite);
+router.get('/contracts/:id/signing', requireAuth, getSigning);
 router.post('/contracts/:id/compliance-check', requireAuth, checkCompliance);
 
 // Handover（點交相冊）
@@ -198,6 +200,10 @@ router.get('/expenses/trend', requireAuth, getExpenseTrend);
 
 // Calendar
 router.get('/calendar', requireAuth, getCalendarEvents);
+router.get('/calendar/schedule', requireAuth, listSchedule);
+router.post('/calendar/events', requireAuth, createEvent);
+router.put('/calendar/events/:id', requireAuth, updateEvent);
+router.delete('/calendar/events/:id', requireAuth, deleteEvent);
 
 // Finance
 router.get('/collection-workbench', requireAuth, getCollectionWorkbench);
@@ -234,6 +240,8 @@ router.put('/property-files/:id', requireAuth, updatePropertyFile);
 router.delete('/property-files/:id', requireAuth, deletePropertyFile);
 router.get('/messages/recipients', requireAuth, listRecipients);
 router.get('/messages', requireAuth, listMessages);
+router.get('/messages/unread', requireAuth, unreadCount);
+router.post('/messages/read', requireAuth, markRead);
 router.post('/messages', requireAuth, sendMessages);
 
 // Listings (vacant units)
@@ -288,6 +296,12 @@ router.post('/notification-rules/:kind/trigger', requireAuth, triggerNotificatio
 
 // LINE
 router.post('/line/webhook', webhook);
+router.post('/line/webhook/:key', webhookFor);
+router.get('/settings/line', requireAuth, getLineSettings);
+router.put('/settings/line', requireAuth, saveLineSettings);
+router.post('/settings/line/test', requireAuth, testLineSettings);
+router.delete('/settings/line', requireAuth, removeLineSettings);
+router.get('/line/bot-info', requireAuth, botInfo);
 router.get('/line/binding', requireAuth, getLandlordBinding);
 router.post('/line/binding/generate', requireAuth, generateLandlordBindingCode);
 router.delete('/line/binding', requireAuth, unbindLandlord);

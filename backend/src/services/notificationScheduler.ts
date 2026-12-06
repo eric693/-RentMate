@@ -292,6 +292,13 @@ export async function listingReminders(now = new Date()) {
 }
 
 export function startScheduler() {
+  // 行事曆提醒：每分鐘檢查
+  cron.schedule('* * * * *', () => {
+    import('../controllers/scheduleController')
+      .then((m) => m.sendEventReminders())
+      .then((n) => { if (n) console.log('[scheduler] calendar reminders', n); })
+      .catch((e) => console.error('[scheduler] calendar reminders 失敗', e));
+  }, { timezone: TZ });
   cron.schedule('0 9 * * *', () => {
     listingReminders().then((r) => console.log('[scheduler] listing reminders', r)).catch((e) => console.error('[scheduler] listing reminders 失敗', e));
   }, { timezone: TZ });

@@ -23,6 +23,7 @@ import PayPage from './pages/PayPage';
 import TransferReports from './pages/TransferReports';
 import Listings from './pages/Listings';
 import Messages from './pages/Messages';
+import CalendarPage from './pages/CalendarPage';
 import ROIAnalysis from './pages/ROIAnalysis';
 import RentComps from './pages/RentComps';
 import RentBell from './pages/RentBell';
@@ -85,6 +86,7 @@ export default function App() {
             <Route path="contracts" element={<PermissionGate><Contracts /></PermissionGate>} />
             <Route path="listings" element={<PermissionGate><Listings /></PermissionGate>} />
             <Route path="messages" element={<PermissionGate><Messages /></PermissionGate>} />
+            <Route path="calendar" element={<PermissionGate><CalendarPage /></PermissionGate>} />
             <Route path="roi" element={<PermissionGate><ROIAnalysis /></PermissionGate>} />
             <Route path="market" element={<PermissionGate><RentComps /></PermissionGate>} />
             <Route path="maintenance" element={<PermissionGate><Maintenance /></PermissionGate>} />
