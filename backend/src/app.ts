@@ -25,7 +25,8 @@ app.use(cors({
   credentials: true,
 }));
 // 影像以 base64 上傳，放寬 body 上限
-app.use(express.json({ limit: '15mb' }));
+// rawBody 給 LINE webhook 驗簽用（必須用原始位元組，重新 stringify 會和 LINE 簽的內容不同）
+app.use(express.json({ limit: '15mb', verify: (req, _res, buf) => { (req as any).rawBody = buf; } }));
 
 // 靜態服務上傳檔案
 app.use('/uploads', express.static(UPLOAD_DIR));

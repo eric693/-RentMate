@@ -48,10 +48,11 @@ model Property {
   purchasePrice Decimal? @db.Decimal(14, 2)
   createdAt     DateTime @default(now())
 
-  user         User          @relation(fields: [userId], references: [id])
+  user         User           @relation(fields: [userId], references: [id])
   units        Unit[]
   expenses     Expense[]
   utilityBills UtilityBill[]
+  files        PropertyFile[]
 }
 
 model Unit {
@@ -79,6 +80,7 @@ model Unit {
   maintenanceRequests MaintenanceRequest[]
   expenses            Expense[]
   listings            ListingRecord[]
+  files               PropertyFile[]
   utilityAllocations  UtilityAllocation[]
   prepaidRecords      PrepaidRecord[]
 }
@@ -109,6 +111,7 @@ model Tenant {
   maintenanceRequests MaintenanceRequest[]
   creditSnapshot      TenantCreditSnapshot?
   transferReports     TransferReport[]
+  messages            TenantMessage[]
 }
 
 model Contract {
@@ -563,4 +566,42 @@ model TransferReport {
   rentRecord RentRecord? @relation(fields: [rentRecordId], references: [id], onDelete: SetNull)
 
   @@index([userId, status])
+}
+
+// 房務檔案：物件／房間的照片與文件（屋況照、管理公告、說明書、合約附件…），可用 LINE 傳給租客
+model PropertyFile {
+  id         String   @id @default(cuid())
+  userId     String // 房東（擁有者）id
+  propertyId String
+  unitId     String? // 空 = 整棟共用
+  name       String
+  path       String // /uploads/files/...
+  mime       String
+  size       Int
+  category   String   @default("OTHER") // PHOTO 照片 / NOTICE 公告 / DOC 文件 / OTHER
+  note       String?
+  createdAt  DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  unit     Unit?    @relation(fields: [unitId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId])
+}
+
+// 系統發給租客的訊息紀錄（LINE 推播）
+model TenantMessage {
+  id          String   @id @default(cuid())
+  userId      String // 房東（擁有者）id
+  senderId    String? // 實際送出的帳號（員工）
+  tenantId    String
+  batchId     String // 同一次群發共用
+  text        String
+  attachments Json? // [{ id, name, path, mime }]
+  sent        Boolean // LINE 是否送達（沒綁 LINE = false）
+  createdAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([tenantId])
 }

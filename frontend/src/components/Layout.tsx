@@ -21,8 +21,7 @@ import {
   Megaphone,
   TrendingUp,
   LineChart,
-  ShieldCheck,
-} from 'lucide-react';
+  ShieldCheck, MessageCircle } from 'lucide-react';
 
 const FINANCE_ITEMS = [
   { to: '/finance', label: '財務總覽', exact: true },
@@ -113,6 +112,7 @@ export default function Layout() {
           {can(user, 'dashboard') && <SidebarLink to="/" label="總覽" icon={LayoutDashboard} exact />}
           {can(user, 'properties') && <SidebarLink to="/properties" label="房務" icon={Building2} />}
           {can(user, 'tenants') && <SidebarLink to="/tenants" label="租客" icon={Users} />}
+          {can(user, 'tenants') && <SidebarLink to="/messages" label="訊息中心" icon={MessageCircle} />}
 
           {/* 帳務 submenu */}
           {can(user, 'finance') && <div>

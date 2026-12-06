@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, Copy, Check, ExternalLink, Download, Trash2, ImagePlus, Star, RefreshCw } from 'lucide-react';
+import { X, Copy, Check, ExternalLink, Download, Trash2, ImagePlus, Star, RefreshCw, Share2 } from 'lucide-react';
 import api from '../api/client';
 
 // 591 刊登包：591 沒有公開的刊登 API，這裡把 591 刊登頁要填的欄位整理好，
@@ -355,6 +355,10 @@ export default function Listing591Kit({ unitId, onClose, onListed }: { unitId: s
             <div className="flex gap-2">
               <a href={URL_591} target="_blank" rel="noopener noreferrer" className="btn-primary text-sm flex items-center gap-1"><ExternalLink className="w-4 h-4" />開啟 591</a>
               <button type="button" onClick={downloadAll} disabled={!info.photos.length} className="btn-secondary text-sm flex items-center gap-1 disabled:opacity-50"><Download className="w-4 h-4" />下載全部照片</button>
+              <a href={`https://line.me/R/share?text=${encodeURIComponent(`${title}\n\n${desc}`)}`} target="_blank" rel="noopener noreferrer"
+                title="把標題和屋況說明分享到 LINE 群組、社群或好友" className="text-sm flex items-center gap-1 px-3 py-2 rounded-xl bg-[#06C755] text-white hover:opacity-90">
+                <Share2 className="w-4 h-4" />分享到 LINE
+              </a>
             </div>
 
             <div className="border border-gray-100 rounded-xl divide-y divide-gray-50">

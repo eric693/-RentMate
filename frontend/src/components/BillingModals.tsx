@@ -41,7 +41,8 @@ export function BankAccountModal({ contractId, title, current, onClose, onSaved 
     setErr('');
     setSaving(true);
     try {
-      await api.post(`/contracts/${contractId}/bank-account/auto`, { bank: 'FUBON' });
+      const { data } = await api.post(`/contracts/${contractId}/bank-account/auto`, { bank: 'FUBON' });
+      alert(`已配發虛擬帳號 ${data.accountNumber}${data.lineSent ? '，並已用 LINE 通知租客。' : '。\n租客還沒綁定 LINE，請另外告知租客這個帳號。'}`);
       onSaved();
     } catch (e: any) {
       setErr(e.response?.data?.error ?? '配發失敗');
@@ -55,7 +56,8 @@ export function BankAccountModal({ contractId, title, current, onClose, onSaved 
     setErr('');
     setSaving(true);
     try {
-      await api.put(`/contracts/${contractId}/bank-account`, { bank, accountNumber, bankName, bankCode });
+      const { data } = await api.put(`/contracts/${contractId}/bank-account`, { bank, accountNumber, bankName, bankCode });
+      if (data?.lineSent) alert('已儲存，並已用 LINE 把匯款帳號通知租客。');
       onSaved();
     } catch (e: any) {
       setErr(e.response?.data?.error ?? '儲存失敗');

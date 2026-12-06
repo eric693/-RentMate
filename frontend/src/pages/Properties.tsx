@@ -5,6 +5,7 @@ import api from '../api/client';
 import { Property, Unit, Tenant, Contract } from '../types';
 import HowTo from '../components/HowTo';
 import SearchBox, { matches } from '../components/SearchBox';
+import PropertyFiles from '../components/PropertyFiles';
 
 export default function Properties() {
   const [properties, setProperties] = useState<Property[]>([]);
@@ -17,6 +18,7 @@ export default function Properties() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'VACANT' | 'OCCUPIED'>('ALL');
   const [loading, setLoading] = useState(true);
+  const [filesFor, setFilesFor] = useState<{ property: Property; unitId: string | null } | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => { fetchAll(); }, []);
@@ -156,11 +158,14 @@ export default function Properties() {
               onAddUnit={() => { setSelectedProperty(property); setShowAddUnit(true); }}
               onEditUnit={(unit) => { setSelectedProperty(property); setEditUnit(unit); }}
               onRefresh={fetchAll}
+              onFiles={(unitId) => setFilesFor({ property, unitId })}
+              onMessage={(q) => navigate(`/messages?${q}`)}
             />
           ))}
         </div>
       )}
 
+      {filesFor && <PropertyFiles property={filesFor.property} unitId={filesFor.unitId} onClose={() => setFilesFor(null)} />}
       {showAddProperty && <AddPropertyModal onClose={() => setShowAddProperty(false)} onSaved={fetchAll} />}
       {editProperty && <AddPropertyModal property={editProperty} onClose={() => setEditProperty(null)} onSaved={fetchAll} />}
       {showAddUnit && selectedProperty && (
@@ -182,8 +187,10 @@ export default function Properties() {
 }
 
 function PropertyCard({
-  property, contracts, isSelected, onSelect, onDelete, onEdit, onAddUnit, onEditUnit, onRefresh
+  property, contracts, isSelected, onSelect, onDelete, onEdit, onAddUnit, onEditUnit, onRefresh, onFiles, onMessage
 }: {
+  onFiles: (unitId: string | null) => void;
+  onMessage: (query: string) => void;
   onEdit: () => void;
   property: Property;
   contracts: Contract[];
@@ -233,6 +240,22 @@ function PropertyCard({
             >
               + 房間
             </button>
+            <button
+              onClick={(e) => { e.stopPropagation(); onFiles(null); }}
+              className="text-xs px-2 py-1 text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+              title="照片、公告、文件，可用 LINE 傳給租客"
+            >
+              檔案
+            </button>
+            {occupied > 0 && (
+              <button
+                onClick={(e) => { e.stopPropagation(); onMessage(`property=${property.id}`); }}
+                className="text-xs px-2 py-1 text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+                title="用 LINE 發訊息給這棟的租客"
+              >
+                通知住戶
+              </button>
+            )}
             <button
               onClick={(e) => { e.stopPropagation(); onEdit(); }}
               className="text-xs px-2 py-1 text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
@@ -289,6 +312,14 @@ function PropertyCard({
                         )}
                       </div>
                       <div className="flex gap-1">
+                        <button onClick={() => onFiles(unit.id)} className="text-xs px-2 py-1 border border-gray-200 rounded-lg text-gray-500 hover:border-brand hover:text-brand transition-colors">
+                          檔案
+                        </button>
+                        {activeContract?.tenant && (
+                          <button onClick={() => onMessage(`tenant=${activeContract.tenantId}`)} className="text-xs px-2 py-1 border border-gray-200 rounded-lg text-gray-500 hover:border-brand hover:text-brand transition-colors">
+                            傳訊息
+                          </button>
+                        )}
                         <button onClick={() => onEditUnit(unit)} className="text-xs px-2 py-1 border border-gray-200 rounded-lg text-gray-500 hover:border-brand hover:text-brand transition-colors">
                           編輯
                         </button>

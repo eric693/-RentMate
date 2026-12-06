@@ -258,7 +258,43 @@ export async function tick() {
   }
 }
 
+// ── 刊登提醒（每天 09:00 台北）───────────────────────────────
+// 591 等平台刊登快到期、已過期、或房間已出租但刊登還掛著 → LINE 提醒房東
+export async function listingReminders(now = new Date()) {
+  const today = startOfTodayTaipei(now);
+  const listings = await prisma.listingRecord.findMany({
+    where: { status: 'ACTIVE' },
+    include: { unit: { include: { property: true } } },
+  });
+  const byUser = new Map<string, string[]>();
+  const push = (uid: string, line: string) => byUser.set(uid, [...(byUser.get(uid) ?? []), line]);
+  for (const l of listings) {
+    const uid = l.unit.property.userId;
+    const name = `${l.unit.property.name} ${l.unit.unitNumber}（${l.platform}）`;
+    if (l.unit.status !== 'VACANT') {
+      await prisma.listingRecord.update({ where: { id: l.id }, data: { status: 'INACTIVE' } });
+      push(uid, `✅ ${name} 已出租，系統已改為下架，記得也到 ${l.platform} 關閉刊登`);
+      continue;
+    }
+    if (!l.expiresAt) continue;
+    const days = Math.round((startOfTodayTaipei(l.expiresAt).getTime() - today.getTime()) / 86400000);
+    if (days < 0) {
+      await prisma.listingRecord.update({ where: { id: l.id }, data: { status: 'INACTIVE' } });
+      push(uid, `⌛ ${name} 刊登已到期，房間還是空房，要續刊請到「空房刊登」重新記錄`);
+    } else if (days === 0) push(uid, `⏰ ${name} 刊登今天到期`);
+    else if (days === 3) push(uid, `⏰ ${name} 刊登 3 天後到期`);
+  }
+  let sent = 0;
+  for (const [uid, lines] of byUser) {
+    if (await sendLandlordMessage(uid, `📢 空房刊登提醒\n\n${lines.join('\n\n')}`)) sent++;
+  }
+  return { users: byUser.size, sent };
+}
+
 export function startScheduler() {
+  cron.schedule('0 9 * * *', () => {
+    listingReminders().then((r) => console.log('[scheduler] listing reminders', r)).catch((e) => console.error('[scheduler] listing reminders 失敗', e));
+  }, { timezone: TZ });
   // 每分鐘掃一次；實際要不要跑由各規則自己的時間決定。
   cron.schedule('* * * * *', tick, { timezone: TZ });
   console.log('Notification scheduler started (per-user rules, minute tick)');

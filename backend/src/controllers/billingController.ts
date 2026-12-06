@@ -10,6 +10,16 @@ async function ownContract(id: string, userId: string) {
   return prisma.contract.findFirst({ where: { id, unit: { property: { userId } } } });
 }
 
+/** 合約配發／更換虛擬帳號後 LINE 通知租客（只在帳號真的變了才發） */
+async function notifyAccount(contractId: string, va: { bankName: string | null; bankCode: string | null; accountNumber: string }, changed: boolean) {
+  const c = await prisma.contract.findUnique({ where: { id: contractId }, include: { tenant: true, unit: { include: { property: true } } } });
+  if (!c || c.status !== 'ACTIVE' || !c.tenant.lineUserId) return false;
+  return sendTenantMessage(
+    c.tenantId,
+    `💳 ${changed ? '匯款帳號已更換' : '您的專屬匯款帳號'}\n\n${c.tenant.name} 您好，${c.unit.property.name} ${c.unit.unitNumber} 的租金${changed ? '請改匯入以下新帳號' : '之後請匯入以下帳號'}：\n\n${va.bankName ?? ''}（${va.bankCode ?? ''}）\n虛擬帳號：${va.accountNumber}\n\n這是您專屬的帳號，匯款後系統會自動對帳，不必再另外通知。${changed ? '\n舊帳號請勿再使用。' : ''}\n\n傳「帳單」可隨時查詢應繳金額。`,
+  );
+}
+
 // ── 合約的銀行虛擬帳號（銀行配發，管理員填入）──────────────────────
 export async function getBankAccount(req: AuthRequest, res: Response) {
   if (!(await ownContract(req.params.id, req.userId!))) {
@@ -58,12 +68,14 @@ export async function setBankAccount(req: AuthRequest, res: Response) {
     return;
   }
   const data = { provider: BANKS[bank] ? bank : 'OTHER', bankName, bankCode, accountNumber };
+  const before = await realVirtualAccount(req.params.id);
   const va = await prisma.virtualAccount.upsert({
     where: { contractId: req.params.id },
     create: { contractId: req.params.id, ...data },
     update: data,
   });
-  res.json(va);
+  const lineSent = before?.accountNumber === accountNumber ? false : await notifyAccount(req.params.id, va, Boolean(before));
+  res.json({ ...va, lineSent });
 }
 
 /** 依設定頁的帳號規則自動配發（合約已有真實虛擬帳號時不覆蓋） */
@@ -86,7 +98,9 @@ export async function autoBankAccount(req: AuthRequest, res: Response) {
     return;
   }
   try {
-    res.json(await allocateAccount(req.userId!, bank, req.params.id));
+    const va = await allocateAccount(req.userId!, bank, req.params.id);
+    const lineSent = await notifyAccount(req.params.id, va, false);
+    res.json({ ...va, lineSent });
   } catch (e: any) {
     res.status(400).json({ error: e?.message ?? '配發失敗' });
   }

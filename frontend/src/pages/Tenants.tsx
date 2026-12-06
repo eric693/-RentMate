@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X, Plus, Search, MessageCircle, Phone, Mail, Home, CheckCircle2, History, Gauge, Users, Link2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { Tenant, Property, Contract, RentRecord } from '../types';
 import HowTo from '../components/HowTo';
@@ -23,6 +24,7 @@ const GRADE_CLASS: Record<string, string> = {
 };
 
 export default function Tenants() {
+  const navigate = useNavigate();
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
   const [historyTenant, setHistoryTenant] = useState<Tenant | null>(null);
@@ -103,9 +105,14 @@ export default function Tenants() {
           <h1 className="text-xl font-bold text-gray-800">租客管理</h1>
           <p className="text-xs text-gray-400 mt-0.5">共 {tenants.length} 位租客</p>
         </div>
-        <button onClick={() => setShowAdd(true)} className="btn-primary text-sm flex items-center gap-1.5">
-          <Plus className="w-4 h-4" />新增租客
-        </button>
+        <div className="flex gap-2">
+          <button onClick={() => navigate('/messages')} className="btn-secondary text-sm flex items-center gap-1.5">
+            <MessageCircle className="w-4 h-4" />群發訊息
+          </button>
+          <button onClick={() => setShowAdd(true)} className="btn-primary text-sm flex items-center gap-1.5">
+            <Plus className="w-4 h-4" />新增租客
+          </button>
+        </div>
       </div>
 
       <HowTo module="tenants" />
@@ -223,6 +230,13 @@ export default function Tenants() {
                     className="flex items-center gap-1 text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg text-gray-500 hover:border-brand hover:text-brand transition-colors"
                   >
                     <Link2 className="w-3.5 h-3.5" />付款連結
+                  </button>
+                  <button
+                    onClick={() => navigate(`/messages?tenant=${tenant.id}`)}
+                    title="用 LINE 傳訊息、照片或文件給這位租客"
+                    className="flex items-center gap-1 text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg text-gray-500 hover:border-brand hover:text-brand transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />傳訊息
                   </button>
                   <button
                     onClick={() => setEditTenant(tenant)}

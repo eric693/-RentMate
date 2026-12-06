@@ -27,7 +27,8 @@ app.use((0, cors_1.default)({
     credentials: true,
 }));
 // 影像以 base64 上傳，放寬 body 上限
-app.use(express_1.default.json({ limit: '15mb' }));
+// rawBody 給 LINE webhook 驗簽用（必須用原始位元組，重新 stringify 會和 LINE 簽的內容不同）
+app.use(express_1.default.json({ limit: '15mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
 // 靜態服務上傳檔案
 app.use('/uploads', express_1.default.static(exports.UPLOAD_DIR));
 app.use('/api/uploads', express_1.default.static(exports.UPLOAD_DIR)); // 正式站 nginx 只把 /api/ 轉給後端

@@ -11,11 +11,13 @@ const rentAlertController_1 = require("../controllers/rentAlertController");
 const crudController_1 = require("../controllers/crudController");
 const authController_1 = require("../controllers/authController");
 const dashboardController_1 = require("../controllers/dashboardController");
+const chartsController_1 = require("../controllers/chartsController");
 const propertyController_1 = require("../controllers/propertyController");
 const unitController_1 = require("../controllers/unitController");
 const tenantController_1 = require("../controllers/tenantController");
 const contractController_1 = require("../controllers/contractController");
 const depositRefundController_1 = require("../controllers/depositRefundController");
+const messageController_1 = require("../controllers/messageController");
 const listingController_1 = require("../controllers/listingController");
 const reminderController_1 = require("../controllers/reminderController");
 const rentController_1 = require("../controllers/rentController");
@@ -56,6 +58,7 @@ router.get('/data/summary', auth_1.requireAuth, auth_1.requireAdmin, crudControl
 router.post('/data/wipe', auth_1.requireAuth, auth_1.requireAdmin, crudController_1.wipeAllData);
 // Dashboard
 router.get('/dashboard', auth_1.requireAuth, dashboardController_1.getDashboard);
+router.get('/dashboard/charts', auth_1.requireAuth, chartsController_1.getCharts);
 // Properties
 router.get('/properties', auth_1.requireAuth, propertyController_1.getProperties);
 router.post('/properties', auth_1.requireAuth, propertyController_1.createProperty);
@@ -171,6 +174,14 @@ router.get('/tenants/:id/credit', auth_1.requireAuth, creditController_1.getTena
 router.post('/ai/assistant', auth_1.requireAuth, aiController_1.assistantChat);
 router.get('/ai/insights', auth_1.requireAuth, aiController_1.getFinancialInsights);
 router.post('/ai/draft-clauses', auth_1.requireAuth, aiController_1.draftClauses);
+// 房務檔案 ＋ 訊息中心（LINE 發給租客）
+router.get('/property-files', auth_1.requireAuth, messageController_1.listPropertyFiles);
+router.post('/property-files', auth_1.requireAuth, messageController_1.uploadPropertyFile);
+router.put('/property-files/:id', auth_1.requireAuth, messageController_1.updatePropertyFile);
+router.delete('/property-files/:id', auth_1.requireAuth, messageController_1.deletePropertyFile);
+router.get('/messages/recipients', auth_1.requireAuth, messageController_1.listRecipients);
+router.get('/messages', auth_1.requireAuth, messageController_1.listMessages);
+router.post('/messages', auth_1.requireAuth, messageController_1.sendMessages);
 // Listings (vacant units)
 router.get('/listings/vacant', auth_1.requireAuth, listingController_1.getVacantUnits);
 router.post('/listings/units/:unitId', auth_1.requireAuth, listingController_1.addListing);

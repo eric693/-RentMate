@@ -9,6 +9,7 @@ import api from '../api/client';
 import { DashboardData } from '../types';
 import CalendarModal from '../components/CalendarModal';
 import HowTo from '../components/HowTo';
+import DashboardCharts from '../components/DashboardCharts';
 import { useAuth } from '../context/AuthContext';
 import { isAdmin } from '../lib/permissions';
 
@@ -258,6 +259,10 @@ export default function Dashboard() {
               />
             </div>
           </div>
+        </div>
+
+        <div className="mt-6">
+          <DashboardCharts />
         </div>
       </div>
 

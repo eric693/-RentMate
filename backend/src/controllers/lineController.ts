@@ -10,16 +10,19 @@ export async function webhook(req: Request, res: Response) {
   const channelSecret = process.env.LINE_CHANNEL_SECRET ?? '';
 
   if (channelSecret && channelSecret !== 'your_line_channel_secret') {
-    const body = JSON.stringify(req.body);
-    const hash = crypto.createHmac('sha256', channelSecret).update(body).digest('base64');
-    if (hash !== signature) {
+    const raw: Buffer = (req as any).rawBody ?? Buffer.from(JSON.stringify(req.body));
+    const hash = crypto.createHmac('sha256', channelSecret).update(raw).digest('base64');
+    const a = Buffer.from(hash);
+    const b = Buffer.from(String(signature ?? ''));
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
       res.status(401).json({ error: 'Invalid signature' });
       return;
     }
   }
 
   const events: line.WebhookEvent[] = req.body.events ?? [];
-  await Promise.all(events.map((e) => handleWebhookEvent(e)));
+  // 一個事件失敗不影響其他事件，也不要回 500（LINE 會一直重送）
+  await Promise.all(events.map((e) => handleWebhookEvent(e).catch((err) => console.error('LINE webhook event error:', err))));
   res.json({ ok: true });
 }
 

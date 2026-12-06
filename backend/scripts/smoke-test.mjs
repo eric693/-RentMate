@@ -192,6 +192,35 @@ async function main() {
     results.push({ ok: pd.data?.photos?.length === 0, method: 'CHECK', path: '591 照片刪除', status: pd.status, ms: 0, error: '' });
   }
 
+  // ── 房務檔案＋訊息中心 ──
+  await call('POST', '/property-files', { token: T, body: { propertyId: P, data: 'data:application/x-msdownload;base64,TVo=' }, expect: [400], label: '/property-files (不支援的格式)' });
+  await call('POST', '/property-files', { token: T, body: { propertyId: 'nope', data: png }, expect: [404], label: '/property-files (別人的物件)' });
+  const pf = await call('POST', '/property-files', { token: T, body: { propertyId: P, unitId: U1, name: '屋況.png', data: png } });
+  results.push({ ok: pf.data?.category === 'PHOTO' && pf.data?.unitNumber === '101' && /^\/api\/uploads\/files\/\d+-[0-9a-f]{32}\.png$/.test(pf.data?.url ?? ''), method: 'CHECK', path: '房務照片上傳（自動分類、亂數檔名）', status: pf.data?.url ?? 'none', ms: 0, error: '' });
+  const pdf = await call('POST', '/property-files', { token: T, body: { propertyId: P, name: '管理公告.pdf', data: 'data:application/pdf;base64,JVBERi0xLjQK' } });
+  results.push({ ok: pdf.data?.category === 'DOC' && pdf.data?.unitId === null, method: 'CHECK', path: '房務文件上傳（整棟共用）', status: pdf.status, ms: 0, error: '' });
+  const pfServed = pf.data?.url ? await fetch(API + pf.data.url.replace(/^\/api/, '')).then((r) => r.status).catch(() => 0) : 0;
+  results.push({ ok: pfServed === 200, method: 'CHECK', path: '房務檔案可經 /api/uploads 讀取', status: pfServed, ms: 0, error: '' });
+  await call('PUT', `/property-files/${pf.data?.id}`, { token: T, body: { name: '101 屋況', category: 'NOTICE', unitId: null } });
+  await call('PUT', `/property-files/${pf.data?.id}`, { token: T, body: { unitId: 'nope' }, expect: [400], label: '/property-files/:id (房間不屬於物件)' });
+  const pfl = await call('GET', `/property-files?propertyId=${P}`, { token: T });
+  results.push({ ok: pfl.data?.length === 2 && pfl.data.some((f) => f.name === '101 屋況' && f.category === 'NOTICE' && f.unitId === null), method: 'CHECK', path: '房務檔案清單與修改', status: pfl.data?.length, ms: 0, error: '' });
+  const rc = await call('GET', '/messages/recipients', { token: T });
+  results.push({ ok: rc.data?.some((x) => x.id === T1 && x.active && x.unitNumber === '101' && x.lineBound === false), method: 'CHECK', path: '訊息收件人（含房號、LINE 綁定）', status: rc.data?.length, ms: 0, error: '' });
+  await call('POST', '/messages', { token: T, body: { tenantIds: [], text: 'x' }, expect: [400], label: '/messages (沒選收件人)' });
+  await call('POST', '/messages', { token: T, body: { tenantIds: [T1], text: '  ' }, expect: [400], label: '/messages (沒內容)' });
+  await call('POST', '/messages', { token: T, body: { tenantIds: ['nope'], text: 'x' }, expect: [404], label: '/messages (別人的租客)' });
+  const ms = await call('POST', '/messages', { token: T, body: { tenantIds: [T1, T2], text: '{{姓名}} 您好，{{房號}} 明天停水', fileIds: [pf.data?.id, pdf.data?.id] } });
+  results.push({ ok: ms.data?.total === 2 && ms.data?.sent === 0 && ms.data?.notSent?.length === 2, method: 'CHECK', path: '發訊息（未綁 LINE 列為未送達）', status: JSON.stringify(ms.data ?? {}).slice(0, 60), ms: 0, error: '' });
+  const mh = await call('GET', '/messages', { token: T });
+  const mb = mh.data?.[0];
+  results.push({ ok: mb?.recipients?.length === 2 && mb.attachments?.length === 2 && mb.recipients.some((x) => /^租客甲 您好，測試大樓\S* 101 明天停水$/.test(x.text)), method: 'CHECK', path: '發送紀錄（個人化、附件）', status: mh.data?.length, ms: 0, error: '' });
+  await call('DELETE', `/property-files/${pdf.data?.id}`, { token: T });
+  await call('DELETE', `/property-files/${pdf.data?.id}`, { token: T, expect: [404], label: '/property-files/:id (已刪除)' });
+  await call('DELETE', `/property-files/${pf.data?.id}`, { token: T });
+  const ch = await call('GET', '/dashboard/charts', { token: T });
+  results.push({ ok: ch.data?.occupancy?.length === 2 && ch.data?.incomeExpense?.length === 12 && ch.data?.contractExpiry?.length === 12 && Array.isArray(ch.data?.byProperty), method: 'CHECK', path: '總覽圖表資料', status: ch.status, ms: 0, error: '' });
+
   // ── 金流對帳 ──
   await call('GET', `/contracts/${C2}/virtual-account`, { token: T });
   await call('POST', '/payments/simulate', { token: T, body: { contractId: C2, amount: 1234 }, expect: [200, 403] });
@@ -338,6 +367,8 @@ async function main() {
   await call('GET', '/rent-alerts/today', { token: ST, label: '/rent-alerts/today (員工有權限)' });
   await call('GET', '/dorm-records', { token: ST, label: '/dorm-records (員工有權限)' });
   await call('GET', '/properties', { token: ST, expect: [403], label: '/properties (員工無權限)' });
+  await call('POST', '/messages', { token: ST, body: { tenantIds: [T1], text: 'x' }, expect: [403], label: '/messages (員工無租客權限)' });
+  await call('GET', '/property-files', { token: ST, expect: [403], label: '/property-files (員工無房務權限)' });
   await call('GET', '/users', { token: ST, expect: [403], label: '/users (員工非管理員)' });
   await call('PUT', `/users/${S}`, { token: T, body: { active: false } });
   await call('GET', '/rent-alerts/today', { token: ST, expect: [401], label: '/rent-alerts/today (員工已停用)' });

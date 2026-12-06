@@ -22,11 +22,13 @@ import {
 } from '../controllers/crudController';
 import { register, login, me, updateMe } from '../controllers/authController';
 import { getDashboard } from '../controllers/dashboardController';
+import { getCharts } from '../controllers/chartsController';
 import { getProperties, createProperty, updateProperty, deleteProperty } from '../controllers/propertyController';
 import { getUnits, createUnit, updateUnit, deleteUnit } from '../controllers/unitController';
 import { getTenants, createTenant, updateTenant, deleteTenant, generateTenantBindingCode } from '../controllers/tenantController';
 import { getContracts, createContract, updateContract, generateSignInvite, getContractByToken, signContractByToken } from '../controllers/contractController';
 import { getDepositRefund, upsertDepositRefund, confirmRefund, notifyTenantRefund } from '../controllers/depositRefundController';
+import { listPropertyFiles, uploadPropertyFile, updatePropertyFile, deletePropertyFile, listRecipients, sendMessages, listMessages } from '../controllers/messageController';
 import { getVacantUnits, addListing, updateListing, deleteListing, getListingKit, saveListingKit, addListingPhoto, removeListingPhoto } from '../controllers/listingController';
 import { getReminderSettings, updateReminderSettings, triggerReminders } from '../controllers/reminderController';
 import { getRentRecords, confirmPayment, markOverdue, sendReminder } from '../controllers/rentController';
@@ -89,6 +91,7 @@ router.post('/data/wipe', requireAuth, requireAdmin, wipeAllData);
 
 // Dashboard
 router.get('/dashboard', requireAuth, getDashboard);
+router.get('/dashboard/charts', requireAuth, getCharts);
 
 // Properties
 router.get('/properties', requireAuth, getProperties);
@@ -223,6 +226,15 @@ router.get('/tenants/:id/credit', requireAuth, getTenantCredit);
 router.post('/ai/assistant', requireAuth, assistantChat);
 router.get('/ai/insights', requireAuth, getFinancialInsights);
 router.post('/ai/draft-clauses', requireAuth, draftClauses);
+
+// 房務檔案 ＋ 訊息中心（LINE 發給租客）
+router.get('/property-files', requireAuth, listPropertyFiles);
+router.post('/property-files', requireAuth, uploadPropertyFile);
+router.put('/property-files/:id', requireAuth, updatePropertyFile);
+router.delete('/property-files/:id', requireAuth, deletePropertyFile);
+router.get('/messages/recipients', requireAuth, listRecipients);
+router.get('/messages', requireAuth, listMessages);
+router.post('/messages', requireAuth, sendMessages);
 
 // Listings (vacant units)
 router.get('/listings/vacant', requireAuth, getVacantUnits);
