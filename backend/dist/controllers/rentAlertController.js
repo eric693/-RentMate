@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getTodayRentAlerts = getTodayRentAlerts;
 exports.getRentUtilityStats = getRentUtilityStats;
 exports.getDormRecords = getDormRecords;
+const contractChain_1 = require("../services/contractChain");
 const app_1 = require("../app");
 const prepaidService_1 = require("../services/prepaidService");
 const dates_1 = require("../utils/dates");
@@ -341,7 +342,7 @@ async function getDormRecords(req, res) {
         const unpaid = c
             ? await app_1.prisma.rentRecord.aggregate({
                 // 只算已到期的；系統會預先開好未來幾個月的租金單，那些還不算欠繳
-                where: { contractId: c.id, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] }, dueDate: { lt: endOfTodayTaipei() } },
+                where: { contractId: { in: await (0, contractChain_1.contractChainIds)(c.id) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] }, dueDate: { lt: endOfTodayTaipei() } },
                 _count: true,
                 _sum: { amount: true, paidAmount: true },
             })

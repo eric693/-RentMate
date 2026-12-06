@@ -211,7 +211,11 @@ export async function sendAllStatements(req: AuthRequest, res: Response) {
     where: {
       status: 'ACTIVE',
       unit: { property: { userId: req.userId! } },
-      rentRecords: { some: { status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } } },
+      // 續約後舊約沒繳清的也要算進來（帳單內容會連舊約一起列）
+      OR: [
+        { rentRecords: { some: { status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } } } },
+        { renewedFrom: { rentRecords: { some: { status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } } } } },
+      ],
     },
     select: { id: true },
   });

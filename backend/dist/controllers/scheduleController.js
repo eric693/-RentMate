@@ -29,7 +29,7 @@ async function listSchedule(req, res) {
             where: { dueDate: { gte: from, lt: to }, contract: own },
             include: { contract: { include: { tenant: true, unit: { include: { property: true } } } } },
         }),
-        app_1.prisma.contract.findMany({ where: { status: 'ACTIVE', endDate: { gte: from, lt: to }, ...own }, include: { tenant: true, unit: { include: { property: true } } } }),
+        app_1.prisma.contract.findMany({ where: { status: 'ACTIVE', renewal: { is: null }, endDate: { gte: from, lt: to }, ...own }, include: { tenant: true, unit: { include: { property: true } } } }),
         app_1.prisma.listingRecord.findMany({ where: { status: 'ACTIVE', expiresAt: { gte: from, lt: to }, ...own }, include: { unit: { include: { property: true } } } }),
         app_1.prisma.maintenanceRequest.findMany({ where: { status: { in: ['PENDING', 'IN_PROGRESS'] }, reportedAt: { gte: from, lt: to }, ...own }, include: { unit: { include: { property: true } } } }),
         app_1.prisma.unit.findMany({ where: { property: { userId } }, include: { property: true } }),

@@ -1,3 +1,4 @@
+import { contractChainIds } from '../services/contractChain';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
@@ -359,7 +360,7 @@ export async function getDormRecords(req: AuthRequest, res: Response) {
     const unpaid = c
       ? await prisma.rentRecord.aggregate({
           // 只算已到期的；系統會預先開好未來幾個月的租金單，那些還不算欠繳
-          where: { contractId: c.id, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] }, dueDate: { lt: endOfTodayTaipei() } },
+          where: { contractId: { in: await contractChainIds(c.id) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] }, dueDate: { lt: endOfTodayTaipei() } },
           _count: true,
           _sum: { amount: true, paidAmount: true },
         })

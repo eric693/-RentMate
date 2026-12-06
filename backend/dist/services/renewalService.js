@@ -1,4 +1,37 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.raised = void 0;
 exports.renewalPeriod = renewalPeriod;
@@ -11,6 +44,8 @@ exports.askRenewals = askRenewals;
 exports.activateRenewals = activateRenewals;
 exports.remindRenewalSign = remindRenewalSign;
 exports.loadRenewalContract = loadContract;
+exports.expireEndedContracts = expireEndedContracts;
+exports.syncUnitStatus = syncUnitStatus;
 const app_1 = require("../app");
 const lineService_1 = require("./lineService");
 const lineFlex_1 = require("./lineFlex");
@@ -253,8 +288,19 @@ async function activateOne(id, notify = true) {
         const y = Number(isoDay(n.startDate).slice(0, 4));
         const m = Number(isoDay(n.startDate).slice(5, 7));
         const oldBill = await app_1.prisma.rentRecord.findUnique({ where: { contractId_year_month: { contractId: old.id, year: y, month: m } } });
-        if (oldBill)
-            await app_1.prisma.rentRecord.deleteMany({ where: { contractId: id, year: y, month: m, status: { in: ['PENDING', 'OVERDUE'] }, paidAmount: null } });
+        const dup = oldBill && await app_1.prisma.rentRecord.findFirst({ where: { contractId: id, year: y, month: m, status: { in: ['PENDING', 'OVERDUE'] }, paidAmount: null } });
+        if (oldBill && dup) {
+            // 新約這張已經併了電費等額外費用 → 移到舊約那張，不要跟著刪掉
+            const extra = Number(dup.amount) - Number(n.monthlyRent);
+            if (extra > 0) {
+                await app_1.prisma.rentRecord.update({
+                    where: { id: oldBill.id },
+                    data: { amount: Number(oldBill.amount) + extra, notes: [oldBill.notes, dup.notes].filter(Boolean).join('\n'), ...(oldBill.status === 'PAID' ? { status: 'PARTIAL' } : {}) },
+                });
+                await app_1.prisma.meterReading.updateMany({ where: { rentRecordId: dup.id }, data: { rentRecordId: oldBill.id } });
+            }
+            await app_1.prisma.rentRecord.delete({ where: { id: dup.id } });
+        }
     }
     if (!notify)
         return;
@@ -284,4 +330,30 @@ async function remindRenewalSign(now = new Date()) {
             sent++;
     }
     return { reminded: sent };
+}
+/**
+ * 每天凌晨：租期已過（到期日隔天起）的合約 → 已到期。
+ * 同一間還有生效中／待生效的合約（續約、新租客）時，房間維持出租中。
+ */
+async function expireEndedContracts(now = new Date()) {
+    const { startOfTodayTaipei } = await Promise.resolve().then(() => __importStar(require('../utils/dates')));
+    const list = await app_1.prisma.contract.findMany({
+        where: { status: 'ACTIVE', endDate: { lt: startOfTodayTaipei(now) } },
+        select: { id: true, unitId: true },
+    });
+    for (const c of list) {
+        await app_1.prisma.contract.update({ where: { id: c.id }, data: { status: 'EXPIRED' } });
+        await syncUnitStatus(c.unitId);
+    }
+    return { expired: list.length };
+}
+/** 房間狀態跟著合約走：有生效中或待生效的合約 → 出租中，否則空房 */
+async function syncUnitStatus(unitId) {
+    const u = await app_1.prisma.unit.findUnique({ where: { id: unitId }, select: { status: true } });
+    if (!u)
+        return;
+    const live = await app_1.prisma.contract.count({ where: { unitId, status: { in: ['ACTIVE', 'PENDING'] } } });
+    const next = live ? 'OCCUPIED' : 'VACANT';
+    if (next !== u.status)
+        await app_1.prisma.unit.update({ where: { id: unitId }, data: { status: next } });
 }

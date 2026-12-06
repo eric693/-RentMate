@@ -29,7 +29,8 @@ export async function getCalendarEvents(req: AuthRequest, res: Response) {
     return d >= startOfMonth && d <= endOfMonth;
   });
   const fullContracts = await prisma.contract.findMany({
-    where: { id: { in: expiringContracts.map((c) => c.id) } },
+    // 已續約的不算到期（新約會自動接續）
+    where: { id: { in: expiringContracts.map((c) => c.id) }, status: 'ACTIVE', renewal: { is: null } },
     include: { tenant: true, unit: true },
   });
 

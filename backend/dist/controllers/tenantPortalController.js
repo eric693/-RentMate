@@ -6,6 +6,7 @@ exports.tenantRentRecords = tenantRentRecords;
 exports.tenantPaymentInfo = tenantPaymentInfo;
 exports.tenantMaintenanceList = tenantMaintenanceList;
 exports.tenantCreateMaintenance = tenantCreateMaintenance;
+const contractChain_1 = require("../services/contractChain");
 const app_1 = require("../app");
 const paymentService_1 = require("../services/paymentService");
 const uploadService_1 = require("../services/uploadService");
@@ -69,7 +70,7 @@ async function tenantPaymentInfo(req, res) {
     }
     const va = await (0, paymentService_1.getOrCreateVirtualAccount)(contract.id);
     const outstanding = await app_1.prisma.rentRecord.findMany({
-        where: { contractId: contract.id, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
+        where: { contractId: { in: await (0, contractChain_1.contractChainIds)(contract.id) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
         orderBy: [{ year: 'asc' }, { month: 'asc' }],
     });
     const totalDue = outstanding.reduce((sum, r) => {

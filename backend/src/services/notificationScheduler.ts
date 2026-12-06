@@ -135,7 +135,6 @@ async function sendContractExpiry(userId: string, daysBefore: number[]) {
   const { renewalAskFlex } = await import('./renewalService');
 
   let sent = 0;
-  const minDays = daysBefore.length > 0 ? Math.min(...daysBefore) : null;
 
   for (const contract of contracts) {
     const daysLeft = Math.ceil((contract.endDate.getTime() - now.getTime()) / 86400000);
@@ -162,12 +161,7 @@ async function sendContractExpiry(userId: string, daysBefore: number[]) {
       `📄 合約即將到期\n\n${contract.tenant.name} 您好！\n\n您的 ${contract.unit.unitNumber} 號房租約即將到期。\n租約到期日：${contract.endDate.toISOString().split('T')[0]}\n剩餘天數：${daysLeft} 天\n\n如需續租請及早與房東確認，謝謝！`,
     );
     sent++;
-
-    // 走到設定中最早的那個提醒點才轉狀態，避免使用者把 7 天拿掉後合約永遠不會到期。
-    if (minDays !== null && daysLeft === minDays) {
-      await prisma.contract.update({ where: { id: contract.id }, data: { status: 'EXPIRED' } });
-      await prisma.unit.update({ where: { id: contract.unitId }, data: { status: 'VACANT' } });
-    }
+    // 到期轉狀態改由每天凌晨 expireEndedContracts 處理（到期日隔天），提醒只負責通知
   }
   return { sent };
 }
@@ -317,7 +311,10 @@ export function startScheduler() {
   }, { timezone: TZ });
   // 續約：凌晨讓起租日到的新約生效（要在 08:00 產生租金單之前）；早上詢問房東、提醒租客簽署
   cron.schedule('10 0 * * *', () => {
-    import('./renewalService').then((m) => m.activateRenewals()).then((r) => console.log('[scheduler] renewal activate', r)).catch((e) => console.error('[scheduler] renewal activate 失敗', e));
+    import('./renewalService')
+      .then(async (m) => [await m.activateRenewals(), await m.expireEndedContracts()])
+      .then((r) => console.log('[scheduler] renewal activate / expire', r))
+      .catch((e) => console.error('[scheduler] renewal activate 失敗', e));
   }, { timezone: TZ });
   cron.schedule('5 9 * * *', async () => {
     try {
@@ -348,6 +345,15 @@ export function startScheduler() {
   setTimeout(() => {
     const ch = systemChannel();
     if (ch) import('./richMenu').then((m) => m.ensureRichMenu(ch)).then((r) => console.log('[richmenu] system', r)).catch(() => {});
+    // 房東自己的官方帳號：選單改版時跟著升級
+    prisma.lineChannel.findMany({ select: { userId: true } }).then(async (rows) => {
+      const { ownChannel } = await import('./lineService');
+      const { ensureRichMenu } = await import('./richMenu');
+      for (const r of rows) {
+        const own = await ownChannel(r.userId).catch(() => null);
+        if (own) console.log('[richmenu] own', r.userId, await ensureRichMenu(own, false, true));
+      }
+    }).catch(() => {});
   }, 5000);
   // 每分鐘掃一次；實際要不要跑由各規則自己的時間決定。
   cron.schedule('* * * * *', tick, { timezone: TZ });

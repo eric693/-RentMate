@@ -1,3 +1,4 @@
+import { contractChainIds } from '../services/contractChain';
 import crypto from 'crypto';
 import { Request, Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
@@ -27,9 +28,9 @@ async function activeContract(tenantId: string) {
   });
 }
 
-function outstandingOf(contractId: string) {
+async function outstandingOf(contractId: string) {
   return prisma.rentRecord.findMany({
-    where: { contractId, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
+    where: { contractId: { in: await contractChainIds(contractId) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
     orderBy: [{ year: 'asc' }, { month: 'asc' }],
   });
 }

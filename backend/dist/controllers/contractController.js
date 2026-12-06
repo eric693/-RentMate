@@ -178,9 +178,8 @@ async function updateContract(req, res) {
             rentDueDay: dueDay,
         },
     });
-    if (status === 'TERMINATED' || status === 'EXPIRED') {
-        await app_1.prisma.unit.update({ where: { id: contract.unitId }, data: { status: 'VACANT' } });
-    }
+    if (status)
+        await (await Promise.resolve().then(() => __importStar(require('../services/renewalService')))).syncUnitStatus(contract.unitId);
     res.json(updated);
 }
 async function generateSignInvite(req, res) {

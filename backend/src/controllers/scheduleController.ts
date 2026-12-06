@@ -49,7 +49,7 @@ export async function listSchedule(req: AuthRequest, res: Response) {
       where: { dueDate: { gte: from, lt: to }, contract: own },
       include: { contract: { include: { tenant: true, unit: { include: { property: true } } } } },
     }),
-    prisma.contract.findMany({ where: { status: 'ACTIVE', endDate: { gte: from, lt: to }, ...own }, include: { tenant: true, unit: { include: { property: true } } } }),
+    prisma.contract.findMany({ where: { status: 'ACTIVE', renewal: { is: null }, endDate: { gte: from, lt: to }, ...own }, include: { tenant: true, unit: { include: { property: true } } } }),
     prisma.listingRecord.findMany({ where: { status: 'ACTIVE', expiresAt: { gte: from, lt: to }, ...own }, include: { unit: { include: { property: true } } } }),
     prisma.maintenanceRequest.findMany({ where: { status: { in: ['PENDING', 'IN_PROGRESS'] }, reportedAt: { gte: from, lt: to }, ...own }, include: { unit: { include: { property: true } } } }),
     prisma.unit.findMany({ where: { property: { userId } }, include: { property: true } }),

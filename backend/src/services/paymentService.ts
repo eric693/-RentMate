@@ -1,3 +1,4 @@
+import { contractChainIds } from './contractChain';
 import { prisma } from '../app';
 import { getPaymentProvider, NormalizedPayment } from './payment';
 import { sendLandlordMessage, sendTenantMessage } from './lineService';
@@ -75,7 +76,7 @@ export async function reconcilePayment(
 
   // 找最早一筆未結清的繳租紀錄
   const target = await prisma.rentRecord.findFirst({
-    where: { contractId: contract.id, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
+    where: { contractId: { in: await contractChainIds(contract.id) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
     orderBy: [{ year: 'asc' }, { month: 'asc' }],
   });
 

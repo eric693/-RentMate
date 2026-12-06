@@ -244,7 +244,19 @@ async function activateOne(id: string, notify = true) {
     const y = Number(isoDay(n.startDate).slice(0, 4));
     const m = Number(isoDay(n.startDate).slice(5, 7));
     const oldBill = await prisma.rentRecord.findUnique({ where: { contractId_year_month: { contractId: old.id, year: y, month: m } } });
-    if (oldBill) await prisma.rentRecord.deleteMany({ where: { contractId: id, year: y, month: m, status: { in: ['PENDING', 'OVERDUE'] }, paidAmount: null } });
+    const dup = oldBill && await prisma.rentRecord.findFirst({ where: { contractId: id, year: y, month: m, status: { in: ['PENDING', 'OVERDUE'] }, paidAmount: null } });
+    if (oldBill && dup) {
+      // 新約這張已經併了電費等額外費用 → 移到舊約那張，不要跟著刪掉
+      const extra = Number(dup.amount) - Number(n.monthlyRent);
+      if (extra > 0) {
+        await prisma.rentRecord.update({
+          where: { id: oldBill.id },
+          data: { amount: Number(oldBill.amount) + extra, notes: [oldBill.notes, dup.notes].filter(Boolean).join('\n'), ...(oldBill.status === 'PAID' ? { status: 'PARTIAL' } : {}) },
+        });
+        await prisma.meterReading.updateMany({ where: { rentRecordId: dup.id }, data: { rentRecordId: oldBill.id } });
+      }
+      await prisma.rentRecord.delete({ where: { id: dup.id } });
+    }
   }
   if (!notify) return;
   const room = `${n.unit.property.name} ${n.unit.unitNumber}`;
@@ -274,3 +286,29 @@ export async function remindRenewalSign(now = new Date()) {
 }
 
 export { loadContract as loadRenewalContract };
+
+/**
+ * 每天凌晨：租期已過（到期日隔天起）的合約 → 已到期。
+ * 同一間還有生效中／待生效的合約（續約、新租客）時，房間維持出租中。
+ */
+export async function expireEndedContracts(now = new Date()) {
+  const { startOfTodayTaipei } = await import('../utils/dates');
+  const list = await prisma.contract.findMany({
+    where: { status: 'ACTIVE', endDate: { lt: startOfTodayTaipei(now) } },
+    select: { id: true, unitId: true },
+  });
+  for (const c of list) {
+    await prisma.contract.update({ where: { id: c.id }, data: { status: 'EXPIRED' } });
+    await syncUnitStatus(c.unitId);
+  }
+  return { expired: list.length };
+}
+
+/** 房間狀態跟著合約走：有生效中或待生效的合約 → 出租中，否則空房 */
+export async function syncUnitStatus(unitId: string) {
+  const u = await prisma.unit.findUnique({ where: { id: unitId }, select: { status: true } });
+  if (!u) return;
+  const live = await prisma.contract.count({ where: { unitId, status: { in: ['ACTIVE', 'PENDING'] } } });
+  const next = live ? 'OCCUPIED' : 'VACANT';
+  if (next !== u.status) await prisma.unit.update({ where: { id: unitId }, data: { status: next } });
+}

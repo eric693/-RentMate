@@ -1,3 +1,4 @@
+import { contractChainIds } from '../services/contractChain';
 import { Response } from 'express';
 import { TenantRequest } from '../middleware/tenantAuth';
 import { prisma } from '../app';
@@ -68,7 +69,7 @@ export async function tenantPaymentInfo(req: TenantRequest, res: Response) {
 
   const va = await getOrCreateVirtualAccount(contract.id);
   const outstanding = await prisma.rentRecord.findMany({
-    where: { contractId: contract.id, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
+    where: { contractId: { in: await contractChainIds(contract.id) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
     orderBy: [{ year: 'asc' }, { month: 'asc' }],
   });
 

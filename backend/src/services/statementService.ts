@@ -1,3 +1,4 @@
+import { contractChainIds, latestContractId } from './contractChain';
 import crypto from 'crypto';
 import { prisma } from '../app';
 import { config } from '../config';
@@ -64,13 +65,15 @@ export interface Statement {
  * 組出合約目前的帳單。
  * headline 可覆寫開頭（例：到期前提醒、今日到期、逾期催繳）。
  */
-export async function buildStatement(contractId: string, headline?: string): Promise<Statement> {
+export async function buildStatement(fromContractId: string, headline?: string): Promise<Statement> {
+  // 舊約的欠款 → 用目前生效的新約出帳單（帳號、房號以新約為準，內容含舊約未繳）
+  const contractId = await latestContractId(fromContractId);
   const c = await prisma.contract.findUniqueOrThrow({
     where: { id: contractId },
     include: { tenant: true, unit: { include: { property: true } } },
   });
   const records = await prisma.rentRecord.findMany({
-    where: { contractId, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
+    where: { contractId: { in: await contractChainIds(contractId) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
     orderBy: [{ year: 'asc' }, { month: 'asc' }],
   });
   const now = Date.now();

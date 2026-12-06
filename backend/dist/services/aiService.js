@@ -352,7 +352,7 @@ async function runTool(userId, name, input) {
             const withinDays = input.withinDays ?? 60;
             const limit = new Date(Date.now() + withinDays * 86400000);
             const contracts = await app_1.prisma.contract.findMany({
-                where: { status: 'ACTIVE', endDate: { lte: limit }, unit: { property: { userId } } },
+                where: { status: 'ACTIVE', renewal: { is: null }, endDate: { lte: limit }, unit: { property: { userId } } },
                 include: { tenant: true, unit: { include: { property: true } } },
                 orderBy: { endDate: 'asc' },
             });

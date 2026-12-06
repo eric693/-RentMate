@@ -35,9 +35,11 @@ function areas(): line.messagingApi.RichMenuArea[] {
 export type RichMenuStatus = { ok: boolean; id?: string; created?: boolean; error?: string };
 
 /** 確保這個官方帳號的預設選單是最新版；force 時一律重建 */
-export async function ensureRichMenu(ch: Channel, force = false): Promise<RichMenuStatus> {
+export async function ensureRichMenu(ch: Channel, force = false, onlyIfOurs = false): Promise<RichMenuStatus> {
   try {
     const { richmenus } = await ch.client.getRichMenuList();
+    // 只升級已經套用過 RentMate 選單的帳號（不動房東自己在 LINE 後台做的選單）
+    if (onlyIfOurs && !richmenus.some((m) => m.name.startsWith('RentMate'))) return { ok: true, created: false };
     let defaultId: string | null = null;
     try { defaultId = (await ch.client.getDefaultRichMenuId()).richMenuId; } catch { /* 沒有預設選單時 LINE 回 404 */ }
     const current = richmenus.find((m) => m.name === RICH_MENU_NAME && m.richMenuId === defaultId);

@@ -68,9 +68,12 @@ function areas() {
     });
 }
 /** 確保這個官方帳號的預設選單是最新版；force 時一律重建 */
-async function ensureRichMenu(ch, force = false) {
+async function ensureRichMenu(ch, force = false, onlyIfOurs = false) {
     try {
         const { richmenus } = await ch.client.getRichMenuList();
+        // 只升級已經套用過 RentMate 選單的帳號（不動房東自己在 LINE 後台做的選單）
+        if (onlyIfOurs && !richmenus.some((m) => m.name.startsWith('RentMate')))
+            return { ok: true, created: false };
         let defaultId = null;
         try {
             defaultId = (await ch.client.getDefaultRichMenuId()).richMenuId;

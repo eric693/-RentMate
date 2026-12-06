@@ -90,10 +90,6 @@ async function sendContractExpiryAlerts() {
             await (0, lineService_1.sendLandlordMessage)(landlordId, `📄 合約即將到期\n\n${contract.tenant.name} / ${contract.unit.unitNumber}\n租約到期日：${contract.endDate.toISOString().split('T')[0]}\n剩餘天數：${daysLeft} 天\n\n請確認是否續租並通知租客。`);
             // To tenant
             await (0, lineService_1.sendTenantMessage)(contract.tenant.id, `📄 合約即將到期\n\n${contract.tenant.name} 您好！\n\n您的 ${contract.unit.unitNumber} 號房租約即將到期。\n租約到期日：${contract.endDate.toISOString().split('T')[0]}\n剩餘天數：${daysLeft} 天\n\n如需續租請及早與房東確認，謝謝！`);
-            if (daysLeft === 7) {
-                await app_1.prisma.contract.update({ where: { id: contract.id }, data: { status: 'EXPIRED' } });
-                await app_1.prisma.unit.update({ where: { id: contract.unitId }, data: { status: 'VACANT' } });
-            }
         }
     }
 }

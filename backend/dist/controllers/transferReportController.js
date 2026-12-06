@@ -48,6 +48,7 @@ exports.applyTransferReport = applyTransferReport;
 exports.confirmTransferReport = confirmTransferReport;
 exports.rejectTransferReport = rejectTransferReport;
 exports.rejectReport = rejectReport;
+const contractChain_1 = require("../services/contractChain");
 const crypto_1 = __importDefault(require("crypto"));
 const app_1 = require("../app");
 const config_1 = require("../config");
@@ -70,9 +71,9 @@ async function activeContract(tenantId) {
         orderBy: { createdAt: 'desc' },
     });
 }
-function outstandingOf(contractId) {
+async function outstandingOf(contractId) {
     return app_1.prisma.rentRecord.findMany({
-        where: { contractId, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
+        where: { contractId: { in: await (0, contractChain_1.contractChainIds)(contractId) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
         orderBy: [{ year: 'asc' }, { month: 'asc' }],
     });
 }

@@ -9,6 +9,7 @@ exports.payAccountText = payAccountText;
 exports.payAccountInline = payAccountInline;
 exports.ensurePayLink = ensurePayLink;
 exports.buildStatement = buildStatement;
+const contractChain_1 = require("./contractChain");
 const crypto_1 = __importDefault(require("crypto"));
 const app_1 = require("../app");
 const config_1 = require("../config");
@@ -56,13 +57,15 @@ async function ensurePayLink(tenantId) {
  * 組出合約目前的帳單。
  * headline 可覆寫開頭（例：到期前提醒、今日到期、逾期催繳）。
  */
-async function buildStatement(contractId, headline) {
+async function buildStatement(fromContractId, headline) {
+    // 舊約的欠款 → 用目前生效的新約出帳單（帳號、房號以新約為準，內容含舊約未繳）
+    const contractId = await (0, contractChain_1.latestContractId)(fromContractId);
     const c = await app_1.prisma.contract.findUniqueOrThrow({
         where: { id: contractId },
         include: { tenant: true, unit: { include: { property: true } } },
     });
     const records = await app_1.prisma.rentRecord.findMany({
-        where: { contractId, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
+        where: { contractId: { in: await (0, contractChain_1.contractChainIds)(contractId) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
         orderBy: [{ year: 'asc' }, { month: 'asc' }],
     });
     const now = Date.now();

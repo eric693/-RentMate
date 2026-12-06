@@ -95,7 +95,7 @@ export default function Contracts() {
       const end = new Date(c.endDate).getTime();
       const daysLeft = (end - now) / 86400000;
       if (filter === 'active') return c.status === 'ACTIVE' || c.status === 'PENDING';
-      if (filter === 'expiring') return c.status === 'ACTIVE' && daysLeft <= 30 && daysLeft > 0;
+      if (filter === 'expiring') return c.status === 'ACTIVE' && !c.renewal && daysLeft <= 30 && daysLeft > 0;
       if (filter === 'expired') return c.status === 'EXPIRED';
       if (filter === 'terminated') return c.status === 'TERMINATED';
       return true;
@@ -112,7 +112,7 @@ export default function Contracts() {
     active: contracts.filter((c) => c.status === 'ACTIVE' || c.status === 'PENDING').length,
     expiring: contracts.filter((c) => {
       const d = (new Date(c.endDate).getTime() - now) / 86400000;
-      return c.status === 'ACTIVE' && d <= 30 && d > 0;
+      return c.status === 'ACTIVE' && !c.renewal && d <= 30 && d > 0;
     }).length,
     expired: contracts.filter((c) => c.status === 'EXPIRED').length,
     terminated: contracts.filter((c) => c.status === 'TERMINATED').length,

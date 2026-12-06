@@ -183,7 +183,14 @@ export async function confirmReading(ownerId: string, id: string): Promise<{ ok:
     const m = m0 === 12 ? 1 : m0 + 1;
     month = `${y}/${String(m).padStart(2, '0')}`;
     const note = `電費 ${r.period}：${kwhStr(num(r.kwh)!)} × ${NT(num(r.unitPrice) ?? 0)} = ${NT(amount)}`;
-    const existing = await prisma.rentRecord.findUnique({ where: { contractId_year_month: { contractId: c.id, year: y, month: m } } });
+    // 已續約 → 下個月的帳單在新約上；合約在那個月已經結束 → 只開電費，不多收一個月租金
+    const renewal = await prisma.contract.findUnique({ where: { renewedFromId: c.id } });
+    const covers = (k: { startDate: Date; endDate: Date }) => {
+      const first = new Date(y, m - 1, 1);
+      return first >= new Date(k.startDate.getFullYear(), k.startDate.getMonth(), 1) && first <= k.endDate;
+    };
+    const target = renewal && covers(renewal) ? renewal : c;
+    const existing = await prisma.rentRecord.findUnique({ where: { contractId_year_month: { contractId: target.id, year: y, month: m } } });
     if (existing) {
       const newAmount = Number(existing.amount) + amount;
       const paid = Number(existing.paidAmount ?? 0);
@@ -198,7 +205,10 @@ export async function confirmReading(ownerId: string, id: string): Promise<{ ok:
       recordId = rec.id;
     } else {
       const rec = await prisma.rentRecord.create({
-        data: { contractId: c.id, year: y, month: m, dueDate: rentDueDate(y, m, c.rentDueDay), amount: Number(c.monthlyRent) + amount, status: 'PENDING', notes: note },
+        data: {
+          contractId: target.id, year: y, month: m, dueDate: rentDueDate(y, m, target.rentDueDay),
+          amount: (covers(target) ? Number(target.monthlyRent) : 0) + amount, status: 'PENDING', notes: note,
+        },
       });
       recordId = rec.id;
     }

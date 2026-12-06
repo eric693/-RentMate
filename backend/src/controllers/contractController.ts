@@ -127,9 +127,7 @@ export async function updateContract(req: AuthRequest, res: Response) {
       rentDueDay: dueDay,
     },
   });
-  if (status === 'TERMINATED' || status === 'EXPIRED') {
-    await prisma.unit.update({ where: { id: contract.unitId }, data: { status: 'VACANT' } });
-  }
+  if (status) await (await import('../services/renewalService')).syncUnitStatus(contract.unitId);
   res.json(updated);
 }
 

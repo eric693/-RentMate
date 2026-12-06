@@ -37,6 +37,7 @@ exports.getOrCreateVirtualAccount = getOrCreateVirtualAccount;
 exports.reconcilePayment = reconcilePayment;
 exports.suggestMatches = suggestMatches;
 exports.manualMatch = manualMatch;
+const contractChain_1 = require("./contractChain");
 const app_1 = require("../app");
 const payment_1 = require("./payment");
 const lineService_1 = require("./lineService");
@@ -98,7 +99,7 @@ async function reconcilePayment(np, opts = {}) {
     const contract = va.contract;
     // 找最早一筆未結清的繳租紀錄
     const target = await app_1.prisma.rentRecord.findFirst({
-        where: { contractId: contract.id, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
+        where: { contractId: { in: await (0, contractChain_1.contractChainIds)(contract.id) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
         orderBy: [{ year: 'asc' }, { month: 'asc' }],
     });
     if (!target) {

@@ -48,7 +48,8 @@ async function runDailyReminders(opts = {}) {
             where: {
                 status: { in: ['PENDING', 'OVERDUE'] },
                 contract: {
-                    status: 'ACTIVE',
+                    // 生效中的合約，或已續約（新約生效）但還有欠款的舊約
+                    OR: [{ status: 'ACTIVE' }, { renewal: { is: { status: 'ACTIVE' } } }],
                     unit: { property: { userId: setting.userId } },
                 },
             },
