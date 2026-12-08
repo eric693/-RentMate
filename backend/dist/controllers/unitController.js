@@ -30,6 +30,16 @@ async function getUnits(req, res) {
     });
     res.json(units);
 }
+/** 月租、樓層格式檢查：回傳錯誤訊息，沒問題回 null */
+function badUnitInput(b) {
+    if (b.monthlyRent !== undefined && b.monthlyRent !== null && b.monthlyRent !== '' && !(Number(b.monthlyRent) >= 0))
+        return '月租金請填數字';
+    if (b.floor !== undefined && b.floor !== null && b.floor !== '' && !Number.isInteger(Number(b.floor)))
+        return '樓層請填整數';
+    if (b.status !== undefined && !['VACANT', 'OCCUPIED'].includes(String(b.status)))
+        return '房間狀態不正確';
+    return null;
+}
 async function createUnit(req, res) {
     const { propertyId } = req.params;
     const property = await app_1.prisma.property.findFirst({ where: { id: propertyId, userId: req.userId } });
@@ -40,6 +50,11 @@ async function createUnit(req, res) {
     const { unitNumber, floor, type, monthlyRent, description } = req.body;
     if (!unitNumber || !monthlyRent) {
         res.status(400).json({ error: '請填寫房號與月租金' });
+        return;
+    }
+    const bad = badUnitInput({ monthlyRent, floor });
+    if (bad) {
+        res.status(400).json({ error: bad });
         return;
     }
     const unit = await app_1.prisma.unit.create({
@@ -58,6 +73,11 @@ async function updateUnit(req, res) {
         return;
     }
     const { unitNumber, floor, type, monthlyRent, status, description } = req.body;
+    const bad = badUnitInput({ monthlyRent, floor, status });
+    if (bad) {
+        res.status(400).json({ error: bad });
+        return;
+    }
     const updated = await app_1.prisma.unit.update({
         where: { id },
         data: { unitNumber, floor: floor ? Number(floor) : undefined, type, monthlyRent, status, description },
