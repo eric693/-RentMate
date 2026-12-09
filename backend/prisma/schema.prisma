@@ -156,6 +156,9 @@ model Contract {
   renewedFrom    Contract? @relation("Renewal", fields: [renewedFromId], references: [id], onDelete: SetNull)
   renewal        Contract? @relation("Renewal")
 
+  // 發票買受人（開立成功後存回，下次免填）：{ type, name, ubn, email, address, carrierType, carrierNum, loveCode }
+  invoiceProfile Json?
+
   unit           Unit            @relation(fields: [unitId], references: [id])
   tenant         Tenant          @relation(fields: [tenantId], references: [id])
   rentRecords    RentRecord[]
@@ -223,6 +226,7 @@ model RentRecord {
   reminderLogs    ReminderLog[]
   payments        Payment[]
   transferReports TransferReport[]
+  invoiceLinks    EInvoiceLink[]
 
   @@unique([contractId, year, month])
 }
@@ -729,4 +733,94 @@ model MeterReading {
 
   @@index([userId, status])
   @@index([unitId, period])
+}
+
+// ── 電子發票 ─────────────────────────────────────────────
+// 房東（營業人）串接的電子發票平台。金鑰以 secretBox 加密保存。
+model EInvoiceConfig {
+  userId      String    @id
+  provider    String // ECPAY | EZPAY
+  mode        String    @default("TEST") // TEST（平台測試環境）| LIVE（正式，具法律效力）
+  sellerName  String?
+  sellerUbn   String?
+  merchantId  String?
+  credentials String? // seal(JSON { hashKey, hashIV })
+  testOk      Boolean?
+  testedAt    DateTime?
+  testMessage String?
+  autoIssue   Boolean   @default(false) // 收款繳清後自動開立（限已存買受人資料的合約）
+  autoSince   DateTime? // 自動開立只處理這個時間之後繳清的帳單，避免一開就補開舊帳
+  updatedAt   DateTime  @updatedAt
+}
+
+// 一張發票（電子或補登的紙本）。金額一律為含稅整數元。
+model EInvoice {
+  id             String    @id @default(cuid())
+  userId         String
+  contractId     String?
+  tenantId       String?
+  kind           String // ELECTRONIC | PAPER
+  provider       String? // ECPAY | EZPAY（紙本為 null）
+  mode           String // TEST | LIVE | PAPER
+  status         String    @default("PENDING") // PENDING（送出中）| ISSUED | FAILED | VOID
+  relateNo       String    @unique // 送平台的自訂編號
+  invoiceNo      String?
+  randomNum      String?
+  invoiceDate    DateTime?
+  buyerType      String    @default("PERSON") // PERSON | COMPANY
+  buyerName      String
+  buyerUbn       String?
+  buyerEmail     String?
+  buyerAddress   String?
+  carrierType    String? // PHONE | CERT | MEMBER
+  carrierNum     String?
+  loveCode       String?
+  printFlag      Boolean   @default(false)
+  salesAmount    Int // 含稅總額
+  taxAmount      Int       @default(0)
+  items          Json // [{ name, qty, unitPrice, amount }]
+  allowanceTotal Int       @default(0) // 有效折讓合計（含稅）
+  errorMsg       String?
+  voidReason     String?
+  voidedAt       DateTime?
+  sentAt         DateTime? // 已傳給租客
+  raw            Json?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+
+  links      EInvoiceLink[]
+  allowances EInvoiceAllowance[]
+
+  @@index([userId, createdAt])
+  @@index([contractId])
+}
+
+// 發票涵蓋的帳單與金額（一張發票可合併多期；一期分次收款可分多張開）
+model EInvoiceLink {
+  id           String @id @default(cuid())
+  invoiceId    String
+  rentRecordId String
+  amount       Int
+
+  invoice    EInvoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  rentRecord RentRecord @relation(fields: [rentRecordId], references: [id], onDelete: Cascade)
+
+  @@index([rentRecordId])
+}
+
+model EInvoiceAllowance {
+  id          String    @id @default(cuid())
+  invoiceId   String
+  allowanceNo String?
+  amount      Int // 含稅
+  taxAmount   Int       @default(0)
+  items       Json
+  reason      String
+  status      String    @default("ISSUED") // ISSUED | VOID
+  voidReason  String?
+  voidedAt    DateTime?
+  raw         Json?
+  createdAt   DateTime  @default(now())
+
+  invoice EInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 }

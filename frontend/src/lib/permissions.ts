@@ -9,6 +9,7 @@ const ROUTE_MODULES: [RegExp, string][] = [
   [/^\/calendar/, 'dashboard'],
   [/^\/contracts/, 'contracts'],
   [/^\/finance/, 'finance'],
+  [/^\/invoices/, 'invoices'],
   [/^\/maintenance/, 'maintenance'],
   [/^\/listings/, 'listings'],
   [/^\/roi/, 'roi'],
@@ -37,6 +38,6 @@ export function canRoute(user: User | null, path: string) {
 
 /** 員工登入後第一個可以進的頁面 */
 export function firstAllowedRoute(user: User | null) {
-  const order = ['/', '/finance/bell', '/properties', '/tenants', '/contracts', '/maintenance', '/listings', '/roi', '/market', '/settings'];
+  const order = ['/', '/finance/bell', '/invoices', '/properties', '/tenants', '/contracts', '/maintenance', '/listings', '/roi', '/market', '/settings'];
   return order.find((p) => canRoute(user, p)) ?? '/accounts';
 }

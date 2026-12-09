@@ -23,6 +23,8 @@ import PayPage from './pages/PayPage';
 import TransferReports from './pages/TransferReports';
 import MeterReadings from './pages/MeterReadings';
 import Receipt from './pages/Receipt';
+import Invoices from './pages/Invoices';
+import EInvoiceProof from './pages/EInvoiceProof';
 import Listings from './pages/Listings';
 import Messages from './pages/Messages';
 import CalendarPage from './pages/CalendarPage';
@@ -63,6 +65,7 @@ export default function App() {
           <Route path="/sign/:token" element={<SignContract />} />
           <Route path="/pay/:token" element={<PayPage />} />
           <Route path="/receipt/:id" element={<Receipt />} />
+          <Route path="/einvoice/:id" element={<EInvoiceProof />} />
           <Route
             path="/"
             element={
@@ -87,6 +90,7 @@ export default function App() {
             <Route path="finance/reconcile" element={<PermissionGate><Reconciliation /></PermissionGate>} />
             <Route path="finance/expenses" element={<PermissionGate><ExpenseRecords /></PermissionGate>} />
             <Route path="finance/tax" element={<PermissionGate><TaxReport /></PermissionGate>} />
+            <Route path="invoices" element={<PermissionGate><Invoices /></PermissionGate>} />
             <Route path="contracts" element={<PermissionGate><Contracts /></PermissionGate>} />
             <Route path="listings" element={<PermissionGate><Listings /></PermissionGate>} />
             <Route path="messages" element={<PermissionGate><Messages /></PermissionGate>} />

@@ -17,6 +17,8 @@ exports.updateContractTemplate = updateContractTemplate;
 exports.deletePayment = deletePayment;
 exports.getDataSummary = getDataSummary;
 exports.wipeAllData = wipeAllData;
+// 各模組補齊的新增／編輯／刪除端點（原本只有部分操作的資源集中在這裡）。
+const service_1 = require("../services/einvoice/service");
 const app_1 = require("../app");
 const dates_1 = require("../utils/dates");
 const deletionService_1 = require("../services/deletionService");
@@ -69,6 +71,15 @@ async function updateRentRecord(req, res) {
         return;
     }
     const { amount, dueDate, paidDate, paidAmount, status, paymentMethod, notes } = req.body;
+    // 已開正式發票（或補登紙本）的金額不能被改掉：要改請先作廢或折讓
+    const invoiced = await (0, service_1.legallyInvoiced)(record.id);
+    if (invoiced > 0) {
+        const nextPaid = status === 'PENDING' || status === 'OVERDUE' ? 0 : paidAmount !== undefined ? Number(num(paidAmount) ?? 0) : Number(record.paidAmount ?? 0);
+        if (nextPaid < invoiced) {
+            res.status(409).json({ error: `這期已開發票 NT$${invoiced.toLocaleString()}，已收金額不能改到比發票少。要改請先到「發票管理」作廢或開折讓` });
+            return;
+        }
+    }
     const data = {
         amount: num(amount),
         dueDate: date(dueDate),
@@ -98,6 +109,10 @@ async function deleteRentRecord(req, res) {
         res.status(404).json({ error: '找不到租金記錄' });
         return;
     }
+    if (await (0, service_1.legallyInvoiced)(record.id) > 0) {
+        res.status(409).json({ error: '這期已開過發票，不能刪除。要刪請先到「發票管理」作廢發票' });
+        return;
+    }
     await app_1.prisma.$transaction([
         app_1.prisma.reminderLog.deleteMany({ where: { rentRecordId: record.id } }),
         // 已對上的金流改回未對帳，錢還在，不跟著刪
@@ -114,6 +129,11 @@ async function deleteContract(req, res) {
     });
     if (!contract) {
         res.status(404).json({ error: '找不到合約' });
+        return;
+    }
+    const issued = await app_1.prisma.eInvoice.count({ where: { contractId: contract.id, status: 'ISSUED', mode: { in: ['LIVE', 'PAPER'] } } });
+    if (issued > 0) {
+        res.status(409).json({ error: `這份合約已開過 ${issued} 張發票，不能刪除（發票要留存）。合約結束請改用「終止」` });
         return;
     }
     await (0, deletionService_1.removeContract)(contract.id);

@@ -21,7 +21,7 @@ import {
   Megaphone,
   TrendingUp,
   LineChart,
-  ShieldCheck, MessageCircle, CalendarDays } from 'lucide-react';
+  ShieldCheck, MessageCircle, CalendarDays, Receipt } from 'lucide-react';
 
 const FINANCE_ITEMS = [
   { to: '/finance', label: '財務總覽', exact: true },
@@ -161,6 +161,7 @@ export default function Layout() {
             )}
           </div>}
 
+          {can(user, 'invoices') && <SidebarLink to="/invoices" label="發票管理" icon={Receipt} />}
           {can(user, 'listings') && <SidebarLink to="/listings" label="空房刊登" icon={Megaphone} />}
           {can(user, 'roi') && <SidebarLink to="/roi" label="投報分析" icon={TrendingUp} />}
           {can(user, 'market') && <SidebarLink to="/market" label="租金行情" icon={LineChart} />}

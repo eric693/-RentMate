@@ -1,8 +1,42 @@
 "use strict";
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 const automationController_1 = require("../controllers/automationController");
 const receiptService_1 = require("../services/receiptService");
 const express_1 = require("express");
+const einv = __importStar(require("../controllers/einvoiceController"));
 const auth_1 = require("../middleware/auth");
 const userController_1 = require("../controllers/userController");
 const tenantAuth_1 = require("../middleware/tenantAuth");
@@ -255,6 +289,26 @@ router.put('/meter-readings/:id', auth_1.requireAuth, automationController_1.upd
 router.post('/meter-readings/:id/confirm', auth_1.requireAuth, automationController_1.confirmMeterReading);
 router.post('/meter-readings/:id/reject', auth_1.requireAuth, automationController_1.rejectMeterReading);
 router.get('/receipts/:id', receiptService_1.getReceipt); // 公開：憑簽章
+router.get('/einvoice-proof/:id', einv.publicProof); // 公開：憑簽章
+// 電子發票（平台金鑰只有管理員能改）
+router.get('/einvoice-config', auth_1.requireAuth, einv.getConfig);
+router.put('/einvoice-config', auth_1.requireAuth, auth_1.requireAdmin, einv.saveConfig);
+router.post('/einvoice-config/test', auth_1.requireAuth, auth_1.requireAdmin, einv.testConfig);
+router.post('/einvoice-config/mode', auth_1.requireAuth, auth_1.requireAdmin, einv.setMode);
+router.post('/einvoice-config/auto', auth_1.requireAuth, auth_1.requireAdmin, einv.setAuto);
+router.get('/einvoices/pending', auth_1.requireAuth, einv.pending);
+router.get('/einvoices/export', auth_1.requireAuth, einv.exportList);
+router.get('/einvoices', auth_1.requireAuth, einv.list);
+router.post('/einvoices', auth_1.requireAuth, einv.issue);
+router.post('/einvoices/paper', auth_1.requireAuth, einv.paper);
+router.post('/einvoices/allowances/:aid/void', auth_1.requireAuth, einv.voidAllowance);
+router.get('/einvoices/:id', auth_1.requireAuth, einv.getOne);
+router.post('/einvoices/:id/void', auth_1.requireAuth, einv.voidOne);
+router.post('/einvoices/:id/allowances', auth_1.requireAuth, einv.allowance);
+router.post('/einvoices/:id/refresh', auth_1.requireAuth, einv.refresh);
+router.post('/einvoices/:id/retry', auth_1.requireAuth, einv.retry);
+router.post('/einvoices/:id/send', auth_1.requireAuth, einv.send);
+router.delete('/einvoices/:id', auth_1.requireAuth, einv.discard);
 router.delete('/settings/line', auth_1.requireAuth, lineController_1.removeLineSettings);
 router.get('/line/bot-info', auth_1.requireAuth, lineController_1.botInfo);
 router.get('/line/binding', auth_1.requireAuth, lineController_1.getLandlordBinding);

@@ -337,6 +337,13 @@ export function startScheduler() {
       console.log('[scheduler]', await rp.sendUnboundReminders(), await rp.sendMoveOutNotices(), await mt.sendMeterRequests());
     } catch (e) { console.error('[scheduler] daily automation 失敗', e); }
   }, { timezone: TZ });
+  // 電子發票自動開立：每 15 分鐘（07:00–23:00），只處理有開自動開立的房東
+  cron.schedule('*/15 7-23 * * *', () => {
+    import('./einvoice/service')
+      .then((m) => m.autoIssueAll())
+      .then((n) => { if (n) console.log('[scheduler] einvoice auto issued', n); })
+      .catch((e) => console.error('[scheduler] einvoice auto 失敗', e));
+  }, { timezone: TZ });
   // 過期的 LINE 對話狀態
   cron.schedule('17 3 * * *', () => {
     prisma.lineSession.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => {});

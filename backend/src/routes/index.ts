@@ -1,6 +1,7 @@
 import { getAutomationSettings, saveAutomationSettings, previewReport, listMeterReadings, createMeterReading, updateMeterReading, confirmMeterReading, rejectMeterReading } from '../controllers/automationController';
 import { getReceipt } from '../services/receiptService';
 import { Router } from 'express';
+import * as einv from '../controllers/einvoiceController';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { listModules, listUsers, createUser, updateUser, deleteUser } from '../controllers/userController';
 import { requireTenant } from '../middleware/tenantAuth';
@@ -314,6 +315,27 @@ router.put('/meter-readings/:id', requireAuth, updateMeterReading);
 router.post('/meter-readings/:id/confirm', requireAuth, confirmMeterReading);
 router.post('/meter-readings/:id/reject', requireAuth, rejectMeterReading);
 router.get('/receipts/:id', getReceipt); // 公開：憑簽章
+router.get('/einvoice-proof/:id', einv.publicProof); // 公開：憑簽章
+
+// 電子發票（平台金鑰只有管理員能改）
+router.get('/einvoice-config', requireAuth, einv.getConfig);
+router.put('/einvoice-config', requireAuth, requireAdmin, einv.saveConfig);
+router.post('/einvoice-config/test', requireAuth, requireAdmin, einv.testConfig);
+router.post('/einvoice-config/mode', requireAuth, requireAdmin, einv.setMode);
+router.post('/einvoice-config/auto', requireAuth, requireAdmin, einv.setAuto);
+router.get('/einvoices/pending', requireAuth, einv.pending);
+router.get('/einvoices/export', requireAuth, einv.exportList);
+router.get('/einvoices', requireAuth, einv.list);
+router.post('/einvoices', requireAuth, einv.issue);
+router.post('/einvoices/paper', requireAuth, einv.paper);
+router.post('/einvoices/allowances/:aid/void', requireAuth, einv.voidAllowance);
+router.get('/einvoices/:id', requireAuth, einv.getOne);
+router.post('/einvoices/:id/void', requireAuth, einv.voidOne);
+router.post('/einvoices/:id/allowances', requireAuth, einv.allowance);
+router.post('/einvoices/:id/refresh', requireAuth, einv.refresh);
+router.post('/einvoices/:id/retry', requireAuth, einv.retry);
+router.post('/einvoices/:id/send', requireAuth, einv.send);
+router.delete('/einvoices/:id', requireAuth, einv.discard);
 router.delete('/settings/line', requireAuth, removeLineSettings);
 router.get('/line/bot-info', requireAuth, botInfo);
 router.get('/line/binding', requireAuth, getLandlordBinding);
