@@ -154,7 +154,12 @@ async function exportTaxReport(req, res) {
         PAID: '已收', PENDING: '待收', OVERDUE: '逾期', PARTIAL: '部分收款',
     };
     // 租賃所得不含代收代付（房東代收、照帳單實報實銷的水費、管理費等）
+    // 租金補貼由政府直接撥給房東的部分也是租金收入（應繳日已到的那幾期）
     function paidAmount(record) {
+        const gov = record.dueDate && record.dueDate <= new Date() ? (0, rentService_1.subsidyOf)({ items: record.items ?? null }) : 0;
+        return tenantPaid(record) + gov;
+    }
+    function tenantPaid(record) {
         const pass = (0, rentService_1.passThroughOf)({ items: record.items ?? null, amount: record.amount, paidAmount: record.paidAmount, status: record.status }).collected;
         if (record.status === 'PAID')
             return (record.paidAmount ? Number(record.paidAmount) : Number(record.amount)) - pass;

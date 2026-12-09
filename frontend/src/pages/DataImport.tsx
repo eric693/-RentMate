@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Upload, Download, FileSpreadsheet, ArrowLeft, CheckCircle2, AlertCircle, MinusCircle } from 'lucide-react';
 import api from '../api/client';
+import HowTo from '../components/HowTo';
 
 // Excel 匯入精靈：選類型 → 上傳 → 欄位對應 → 逐筆預覽 → 匯入
 
@@ -105,6 +106,8 @@ export default function DataImport() {
           <p className="text-sm text-gray-500 mt-0.5">原本的 Excel 直接匯入，自己的表格格式也可以；匯入前會逐筆預覽，確認後才寫入。</p>
         </div>
       </div>
+
+      <HowTo module="import" />
 
       <div className="flex items-center gap-2 text-xs">
         {['上傳檔案', '欄位對應', '預覽確認', '完成匯入'].map((s, i) => (

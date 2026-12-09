@@ -268,7 +268,7 @@ async function confirmReading(ownerId, id) {
                 data: {
                     contractId: target.id, year: y, month: m, dueDate: (0, dates_1.rentDueDate)(y, m, target.rentDueDay),
                     ...(rentHere && per
-                        ? { amount: (0, rentService_1.billFor)(target, per.months).amount + amount, items: (0, rentService_1.billFor)(target, per.months).items, months: per.months }
+                        ? { amount: (0, rentService_1.billFor)(target, per.months, per).amount + amount, items: (0, rentService_1.billFor)(target, per.months, per).items, months: per.months }
                         : { amount, items: [] }),
                     status: 'PENDING', notes: rentHere ? note : `${note}（只收電費）`,
                 },

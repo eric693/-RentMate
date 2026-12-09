@@ -1,4 +1,4 @@
-import { passThroughOf } from '../services/rentService';
+import { passThroughOf, subsidyOf } from '../services/rentService';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
@@ -65,7 +65,9 @@ export async function getROIAnalysis(req: AuthRequest, res: Response) {
         for (const record of contract.rentRecords) {
           // 代收代付（房東代收、實報實銷的費用）不算收入
           const pass = passThroughOf(record);
-          totalExpected += Number(record.amount) - pass.billed;
+          const gov = record.dueDate <= now ? subsidyOf(record) : 0; // 政府撥給房東的補貼
+          totalExpected += Number(record.amount) - pass.billed + subsidyOf(record);
+          totalCollected += gov;
           if (record.status === 'PAID') {
             totalCollected += (record.paidAmount ? Number(record.paidAmount) : Number(record.amount)) - pass.collected;
           } else if (record.status === 'PARTIAL' && record.paidAmount) {

@@ -42,6 +42,9 @@ exports.createContract = createContract;
 exports.updateContract = updateContract;
 exports.generateSignInvite = generateSignInvite;
 exports.issueSignInvite = issueSignInvite;
+exports.syncCoSigners = syncCoSigners;
+exports.resetCoSigner = resetCoSigner;
+exports.resolveSignToken = resolveSignToken;
 exports.getContractByToken = getContractByToken;
 exports.signContractByToken = signContractByToken;
 exports.getSigning = getSigning;
@@ -98,6 +101,7 @@ async function getContracts(req, res) {
             rentRecords: { orderBy: { dueDate: 'desc' }, take: 1 },
             depositRefund: { include: { deductions: true } },
             renewal: { select: { id: true, startDate: true, endDate: true, monthlyRent: true, status: true, signedAt: true, signToken: true } },
+            coSigners: { select: { name: true, phone: true, signedAt: true } },
         },
         orderBy: { endDate: 'asc' },
     });
@@ -268,7 +272,8 @@ async function updateContract(req, res) {
         || updated.rentDueDay !== contract.rentDueDay
         || Number(updated.monthlyRent) !== Number(contract.monthlyRent)
         || updated.billingCycle !== contract.billingCycle
-        || changed(updated.fees, contract.fees);
+        || changed(updated.fees, contract.fees)
+        || changed(updated.subsidy, contract.subsidy);
     let rebuilt = null;
     if (billingChanged && req.body.rebill !== false && updated.status !== 'PENDING') {
         rebuilt = await (0, rentService_1.rebuildSchedule)(id, new Date(), { oldStart: contract.startDate });
@@ -321,17 +326,97 @@ async function issueSignInvite(id, opts = {}) {
         await app_1.prisma.contract.update({ where: { id }, data: { documentSentAt: new Date(), signViewedAt: null } });
     return { token, signUrl, sent };
 }
+// ── 共同承租人簽署 ─────────────────────────────────────────
+// 合約 coTenants 裡勾「需簽署」的人，各自有一條 /sign/:token 連結（ContractCoSigner），
+// 簽名、IP、裝置、簽署當下的租約全文分開存證；主承租人的簽署（Contract.signedAt）不受影響。
+const coKey = (name, phone) => `${name.trim()}|${String(phone ?? '').replace(/\D/g, '')}`;
+const signUrlOf = (token) => `${process.env.APP_URL ?? ''}/sign/${token}`;
+/** 依合約目前的共同承租人名單補齊／移除簽署連結（已簽的保留存證） */
+async function syncCoSigners(contractId) {
+    const c = await app_1.prisma.contract.findUnique({ where: { id: contractId }, select: { coTenants: true } });
+    if (!c)
+        return [];
+    const want = (Array.isArray(c.coTenants) ? c.coTenants : []).filter((t) => t?.name && t.signer !== false);
+    const rows = await app_1.prisma.contractCoSigner.findMany({ where: { contractId }, orderBy: { createdAt: 'asc' } });
+    const wantKeys = new Set(want.map((t) => coKey(t.name, t.phone)));
+    const stale = rows.filter((r) => !r.signedAt && !wantKeys.has(coKey(r.name, r.phone)));
+    if (stale.length)
+        await app_1.prisma.contractCoSigner.deleteMany({ where: { id: { in: stale.map((r) => r.id) } } });
+    const have = new Set(rows.map((r) => coKey(r.name, r.phone)));
+    for (const t of want) {
+        if (have.has(coKey(t.name, t.phone)))
+            continue;
+        await app_1.prisma.contractCoSigner.create({ data: { contractId, name: String(t.name).trim(), phone: String(t.phone ?? '').replace(/\D/g, ''), token: crypto_1.default.randomBytes(24).toString('hex') } });
+    }
+    return app_1.prisma.contractCoSigner.findMany({ where: { contractId }, orderBy: { createdAt: 'asc' } });
+}
+function coSignerView(r, inList) {
+    return {
+        id: r.id, name: r.name, phone: r.phone, signUrl: signUrlOf(r.token),
+        status: r.signedAt ? 'SIGNED' : r.viewedAt ? 'VIEWED' : 'SENT',
+        removed: !inList, // 已從共同承租人名單移除，但簽過名的存證保留
+        viewedAt: r.viewedAt, signedAt: r.signedAt, signerName: r.signerName,
+        signature: r.signedAt ? { image: r.image, ip: r.ip, userAgent: r.userAgent, document: r.document, createdAt: r.signedAt } : null,
+    };
+}
+async function coSignerList(contractId) {
+    const c = await app_1.prisma.contract.findUnique({ where: { id: contractId }, select: { coTenants: true } });
+    const keys = new Set((Array.isArray(c?.coTenants) ? c.coTenants : []).filter((t) => t?.name && t.signer !== false).map((t) => coKey(t.name, t.phone)));
+    return (await syncCoSigners(contractId)).map((r) => coSignerView(r, keys.has(coKey(r.name, r.phone))));
+}
+/** 後台：重新產生某位共同承租人的簽署連結（舊連結失效）；已簽署的不能重產 */
+async function resetCoSigner(req, res) {
+    const row = await app_1.prisma.contractCoSigner.findFirst({ where: { id: req.params.signerId, contractId: req.params.id, contract: { unit: { property: { userId: req.userId } } } } });
+    if (!row) {
+        res.status(404).json({ error: '找不到這位共同承租人' });
+        return;
+    }
+    if (row.signedAt) {
+        res.status(400).json({ error: '已完成簽署，不能重新產生連結' });
+        return;
+    }
+    await app_1.prisma.contractCoSigner.update({ where: { id: row.id }, data: { token: crypto_1.default.randomBytes(24).toString('hex'), viewedAt: null } });
+    res.json({ coSigners: await coSignerList(row.contractId) });
+}
+/** 簽署連結 token → 主承租人的合約，或某位共同承租人 */
+async function resolveSignToken(token) {
+    const include = { unit: { include: { property: true } }, tenant: true };
+    const contract = await app_1.prisma.contract.findUnique({ where: { signToken: token }, include });
+    if (contract)
+        return { contract, coSigner: null };
+    const coSigner = await app_1.prisma.contractCoSigner.findUnique({ where: { token } });
+    if (!coSigner)
+        return null;
+    const c = await app_1.prisma.contract.findUnique({ where: { id: coSigner.contractId }, include });
+    return c ? { contract: c, coSigner } : null;
+}
 async function getContractByToken(req, res) {
     const { token } = req.params;
-    const contract = await app_1.prisma.contract.findUnique({
-        where: { signToken: token },
-        include: {
-            unit: { include: { property: true } },
-            tenant: true,
-        },
-    });
-    if (!contract) {
+    const found = await resolveSignToken(token);
+    if (!found) {
         res.status(404).json({ error: '連結無效或已過期' });
+        return;
+    }
+    const { contract, coSigner } = found;
+    if (coSigner) {
+        if (!coSigner.viewedAt && !coSigner.signedAt)
+            await app_1.prisma.contractCoSigner.update({ where: { id: coSigner.id }, data: { viewedAt: new Date() } });
+        res.json({
+            signature: coSigner.signedAt ? coSigner.image : null,
+            id: contract.id,
+            signedAt: coSigner.signedAt,
+            signerName: coSigner.signerName,
+            startDate: contract.startDate,
+            endDate: contract.endDate,
+            monthlyRent: contract.monthlyRent,
+            depositAmount: contract.depositAmount,
+            rentDueDay: contract.rentDueDay,
+            notes: contract.notes,
+            unit: { unitNumber: contract.unit.unitNumber },
+            property: { name: contract.unit.property.name, address: contract.unit.property.address },
+            tenant: { name: coSigner.name },
+            coSigner: { name: coSigner.name, primaryTenant: contract.tenant.name },
+        });
         return;
     }
     // 第一次開啟連結 → 記錄，後台顯示「租客已開啟」
@@ -368,21 +453,50 @@ async function signContractByToken(req, res) {
         res.status(400).json({ error: '請在簽名欄簽名' });
         return;
     }
-    const contract = await app_1.prisma.contract.findUnique({
-        where: { signToken: token },
-        include: { tenant: true, unit: { include: { property: true } } },
-    });
-    if (!contract) {
+    const found = await resolveSignToken(token);
+    if (!found) {
         res.status(404).json({ error: '連結無效' });
         return;
     }
-    if (contract.signedAt) {
+    const { contract, coSigner } = found;
+    if (coSigner ? coSigner.signedAt : contract.signedAt) {
         res.status(400).json({ error: '合約已完成簽署' });
+        return;
+    }
+    if (coSigner && ['TERMINATED', 'EXPIRED'].includes(contract.status)) {
+        res.status(400).json({ error: '這份合約已結束，不能再簽署' });
         return;
     }
     const document = await (0, contractDocumentService_1.renderDocument)(contract.id).catch(() => null);
     const signedAt = new Date();
     const ua = String(req.headers['user-agent'] ?? '').slice(0, 300) || null;
+    if (coSigner) {
+        // 條件式更新：同一條連結同時送出兩次，只有一次算數
+        const done = await app_1.prisma.contractCoSigner.updateMany({
+            where: { id: coSigner.id, signedAt: null },
+            data: { signedAt, signerName, image: signature, document, ip: req.ip ?? null, userAgent: ua },
+        });
+        if (!done.count) {
+            res.status(400).json({ error: '合約已完成簽署' });
+            return;
+        }
+        const rest = await app_1.prisma.contractCoSigner.count({ where: { contractId: contract.id, signedAt: null } });
+        const room = `${contract.unit.property.name} ${contract.unit.unitNumber}`;
+        const when = signedAt.toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false });
+        await (0, lineService_1.sendLandlordMessage)(contract.unit.property.userId, [
+            '✅ 共同承租人已完成線上簽約',
+            '',
+            `物件：${room}`,
+            `主承租人：${contract.tenant.name}`,
+            `共同承租人：${coSigner.name}（簽署人：${signerName}）`,
+            `簽署時間：${when}`,
+            `主承租人${contract.signedAt ? '已簽署' : '尚未簽署'}・其他共同承租人${rest ? `還有 ${rest} 位未簽` : '都已簽署'}`,
+            '',
+            `到「合約」查看簽名：\n${process.env.APP_URL ?? ''}/contracts`,
+        ].join('\n'));
+        res.json({ signedAt, message: '簽署完成，感謝您！' });
+        return;
+    }
     await app_1.prisma.$transaction([
         app_1.prisma.contract.update({ where: { id: contract.id }, data: { signedAt, signerName } }),
         app_1.prisma.contractSignature.upsert({
@@ -417,6 +531,7 @@ async function getSigning(req, res) {
         signerName: contract.signerName,
         signUrl: contract.signToken ? `${process.env.APP_URL ?? ''}/sign/${contract.signToken}` : null,
         tenantLineBound: Boolean(contract.tenant.lineUserId),
+        coSigners: await coSignerList(contract.id),
         signature: contract.signature && {
             image: contract.signature.image,
             ip: contract.signature.ip,

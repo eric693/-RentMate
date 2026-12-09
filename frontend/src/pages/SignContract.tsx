@@ -18,6 +18,7 @@ interface ContractData {
   unit: { unitNumber: string };
   property: { name: string; address: string };
   tenant: { name: string };
+  coSigner?: { name: string; primaryTenant: string } | null;
 }
 
 export default function SignContract() {
@@ -136,6 +137,13 @@ export default function SignContract() {
           <p className="text-sm text-gray-400 mt-1">RentMate 房東管理平台</p>
         </div>
 
+        {contract!.coSigner && (
+          <div className="bg-blue-50 text-blue-800 rounded-2xl p-4 mb-4 text-sm leading-relaxed" data-testid="cosigner-note">
+            您是以<b>共同承租人</b>（{contract!.coSigner.name}）身分簽署，主承租人為 {contract!.coSigner.primaryTenant}。
+            這條連結只給您本人使用，主承租人會另外簽署。
+          </div>
+        )}
+
         {/* Contract summary */}
         <div className="bg-white rounded-2xl border border-gray-100 p-5 mb-4">
           <div className="flex items-center gap-2 mb-4">
@@ -224,7 +232,7 @@ export default function SignContract() {
             />
           </div>
           <div className="mb-4">
-            <label className="block text-xs text-gray-500 mb-1.5">乙方（承租人）簽名</label>
+            <label className="block text-xs text-gray-500 mb-1.5">乙方（{contract!.coSigner ? '共同承租人' : '承租人'}）簽名</label>
             <SignaturePad onChange={setSignature} />
           </div>
           <label className="flex items-start gap-3 cursor-pointer">

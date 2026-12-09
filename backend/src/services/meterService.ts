@@ -224,7 +224,7 @@ export async function confirmReading(ownerId: string, id: string): Promise<{ ok:
         data: {
           contractId: target.id, year: y, month: m, dueDate: rentDueDate(y, m, target.rentDueDay),
           ...(rentHere && per
-            ? { amount: billFor(target, per.months).amount + amount, items: billFor(target, per.months).items as any, months: per.months }
+            ? { amount: billFor(target, per.months, per).amount + amount, items: billFor(target, per.months, per).items as any, months: per.months }
             : { amount, items: [] }),
           status: 'PENDING', notes: rentHere ? note : `${note}（只收電費）`,
         },

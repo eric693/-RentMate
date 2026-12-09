@@ -5,6 +5,7 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
 import { sendTenantMessages } from '../services/lineService';
 import { signInviteFlex } from '../services/lineFlex';
+import { resolveSignToken } from './contractController';
 import {
   getDocument,
   renderDocument,
@@ -181,10 +182,12 @@ export async function previewDocument(req: AuthRequest, res: Response) {
 
 /** 租客端／簽署頁用的完稿（無需登入，靠 signToken 授權）。 */
 export async function getDocumentByToken(req: AuthRequest, res: Response) {
-  const contract = await prisma.contract.findUnique({ where: { signToken: req.params.token } });
-  if (!contract) {
+  const found = await resolveSignToken(req.params.token);
+  if (!found) {
     res.status(404).json({ error: '連結無效或已過期' });
     return;
   }
-  res.json({ rendered: await renderDocument(contract.id) });
+  // 共同承租人簽過就給簽署當下的全文，跟存證一致
+  if (found.coSigner?.signedAt && found.coSigner.document) { res.json({ rendered: found.coSigner.document }); return; }
+  res.json({ rendered: await renderDocument(found.contract.id) });
 }

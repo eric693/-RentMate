@@ -83,6 +83,13 @@ export function SubsidyEditor({ value, onChange }: { value: Subsidy; onChange: (
             <label className="flex items-center gap-1 text-xs text-gray-600"><input type="checkbox" checked={value.disclose} onChange={(e) => set({ disclose: e.target.checked })} />出租人同意報稅揭露</label>
           </div>
           <input className="input py-1.5 text-sm" value={value.note} onChange={(e) => set({ note: e.target.value })} placeholder="備註（例：300 億租金補貼）" />
+          <p className="text-xs text-gray-400" data-testid="subsidy-hint">
+            {value.payout === 'LANDLORD'
+              ? value.status === 'APPROVED' && Number(value.amount) > 0
+                ? `已核定、撥給房東：補貼期間每月帳單自動少收 ${Number(value.amount).toLocaleString()} 元（政府撥的錢仍算你的租金收入）。`
+                : '撥給房東：狀態改成「已核定」並填每月金額後，補貼期間的帳單會自動扣掉補貼。'
+              : '撥給房客：房客照原價繳租，帳單不扣。'}
+          </p>
         </>
       )}
     </div>

@@ -85,6 +85,7 @@ export interface Contract {
   billingCycle?: number;
   fees?: ContractFee[] | null;
   coTenants?: CoTenant[] | null;
+  coSigners?: { name: string; phone: string; signedAt: string | null }[];
   subsidy?: Subsidy | null;
   noteLog?: ContractNote[] | null;
   creditBalance?: number | string;

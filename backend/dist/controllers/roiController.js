@@ -60,7 +60,9 @@ async function getROIAnalysis(req, res) {
                 for (const record of contract.rentRecords) {
                     // 代收代付（房東代收、實報實銷的費用）不算收入
                     const pass = (0, rentService_1.passThroughOf)(record);
-                    totalExpected += Number(record.amount) - pass.billed;
+                    const gov = record.dueDate <= now ? (0, rentService_1.subsidyOf)(record) : 0; // 政府撥給房東的補貼
+                    totalExpected += Number(record.amount) - pass.billed + (0, rentService_1.subsidyOf)(record);
+                    totalCollected += gov;
                     if (record.status === 'PAID') {
                         totalCollected += (record.paidAmount ? Number(record.paidAmount) : Number(record.amount)) - pass.collected;
                     }

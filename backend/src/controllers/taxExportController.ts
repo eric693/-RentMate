@@ -1,4 +1,4 @@
-import { passThroughOf } from '../services/rentService';
+import { passThroughOf, subsidyOf } from '../services/rentService';
 import { Response } from 'express';
 import * as XLSX from 'xlsx';
 import { AuthRequest } from '../middleware/auth';
@@ -132,7 +132,12 @@ export async function exportTaxReport(req: AuthRequest, res: Response) {
   };
 
   // 租賃所得不含代收代付（房東代收、照帳單實報實銷的水費、管理費等）
-  function paidAmount(record: { status: string; paidAmount: any; amount: any; items?: any }): number {
+  // 租金補貼由政府直接撥給房東的部分也是租金收入（應繳日已到的那幾期）
+  function paidAmount(record: { status: string; paidAmount: any; amount: any; items?: any; dueDate?: Date }): number {
+    const gov = record.dueDate && record.dueDate <= new Date() ? subsidyOf({ items: record.items ?? null }) : 0;
+    return tenantPaid(record) + gov;
+  }
+  function tenantPaid(record: { status: string; paidAmount: any; amount: any; items?: any }): number {
     const pass = passThroughOf({ items: record.items ?? null, amount: record.amount, paidAmount: record.paidAmount, status: record.status }).collected;
     if (record.status === 'PAID') return (record.paidAmount ? Number(record.paidAmount) : Number(record.amount)) - pass;
     if (record.status === 'PARTIAL' && record.paidAmount) return Number(record.paidAmount) - pass;

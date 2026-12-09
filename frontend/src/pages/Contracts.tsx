@@ -293,6 +293,12 @@ export default function Contracts() {
                       className={`flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 mb-2 w-fit hover:opacity-80 ${SIGN_STATUS[st].cls}`}>
                       {st === 'SIGNED' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <FileSignature className="w-3.5 h-3.5" />}
                       {st === 'SIGNED' ? `已電子簽署 · ${new Date(c.signedAt!).toLocaleDateString('zh-TW')}` : SIGN_STATUS[st].label}
+                      {(() => {
+                        const want = (c.coTenants ?? []).filter((t) => t.signer !== false).length;
+                        if (!want) return null;
+                        const done = (c.coSigners ?? []).filter((x) => x.signedAt && (c.coTenants ?? []).some((t) => t.signer !== false && t.name === x.name)).length;
+                        return <span className="ml-1">・共同承租人 {done}/{want} 已簽</span>;
+                      })()}
                       <span className="underline underline-offset-2 ml-1">紀錄</span>
                     </button>
                   );

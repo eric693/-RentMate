@@ -6,6 +6,7 @@ import { prisma } from '../app';
 export const AUTOMATIONS = [
   // key, 標題, 說明, 誰會收到, 預設
   { key: 'transferCard', group: '收款', label: '轉帳回報通知', desc: '租客回報已轉帳時，傳卡片給您，可直接按「確認入帳」', to: '房東', def: true },
+  { key: 'vaCredit', group: '收款', label: '無帳單入帳轉預繳餘額', desc: '虛擬帳號收到錢、但這份合約已經沒有未繳帳單時，整筆記成預繳餘額並自動抵下一期（關閉時列在對帳頁待人工處理）', to: '房東', def: false },
   { key: 'receipt', group: '收款', label: '繳費收據', desc: '入帳後自動傳電子收據給租客（可下載 PDF）', to: '租客', def: true },
   { key: 'monthlyReport', group: '報表', label: '月結報表', desc: '每月 1 日 09:30 傳上月收租率、未繳名單、收支給您', to: '房東', def: true },
   { key: 'weeklyAgenda', group: '報表', label: '每週行程摘要', desc: '每週一 08:30 傳本週行程、收租日、到期合約', to: '房東', def: true },

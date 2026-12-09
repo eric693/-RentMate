@@ -41,6 +41,7 @@ const contractChain_1 = require("./contractChain");
 const app_1 = require("../app");
 const payment_1 = require("./payment");
 const lineService_1 = require("./lineService");
+const automation_1 = require("./automation");
 // 取得（或建立）合約的專屬虛擬帳號
 async function getOrCreateVirtualAccount(contractId) {
     const existing = await app_1.prisma.virtualAccount.findUnique({ where: { contractId } });
@@ -102,6 +103,32 @@ async function reconcilePayment(np, opts = {}) {
         where: { contractId: { in: await (0, contractChain_1.contractChainIds)(contract.id) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
         orderBy: [{ year: 'asc' }, { month: 'asc' }],
     });
+    // 沒有未繳帳單：房東開了「無帳單入帳轉預繳餘額」就整筆記成預繳，否則待人工處理
+    if (!target && (await (0, automation_1.isOn)(contract.unit.property.userId, 'vaCredit'))) {
+        const payment = await app_1.prisma.$transaction(async (tx) => {
+            const p = await tx.payment.create({
+                data: {
+                    contractId: contract.id, userId: contract.unit.property.userId, virtualAccountId: va.id,
+                    amount: np.amount, paidAt: np.paidAt, provider: va.provider, providerTxnId: np.providerTxnId, payerName: np.payerName,
+                    status: 'MATCHED', reconciledAt: new Date(), rawPayload: np.raw, note: '沒有未繳帳單，整筆轉預繳餘額',
+                },
+            });
+            const { addCredit } = await Promise.resolve().then(() => __importStar(require('./rentService')));
+            await addCredit(tx, contract.id, np.amount, 'OVERPAY', `虛擬帳號入帳（沒有未繳帳單）${np.payerName ? `・${np.payerName}` : ''}`);
+            return p;
+        });
+        const { chainCredit } = await Promise.resolve().then(() => __importStar(require('./rentService')));
+        const bal = (await chainCredit(contract.id)).balance;
+        if (notifyLandlord)
+            await (0, lineService_1.sendLandlordMessage)(contract.unit.property.userId, [
+                '已收到入帳（轉預繳餘額）', '',
+                `${contract.unit.property.name} ${contract.unit.unitNumber} ${contract.tenant.name}`,
+                `金額：NT$${np.amount.toLocaleString()}`,
+                `這份合約目前沒有未繳帳單，已記成預繳餘額（共 NT$${bal.toLocaleString()}），下一期帳單開出時自動抵扣。`,
+                '匯錯的話可到合約的「預繳餘額」退還。',
+            ].join('\n'));
+        return { status: 'MATCHED', paymentId: payment.id, message: '沒有未繳帳單，已轉預繳餘額' };
+    }
     if (!target) {
         const payment = await app_1.prisma.payment.create({
             data: {

@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../app';
 import { rentDueDate } from '../utils/dates';
+import { OPEN_END, billFor, monthIndex, periodsOf } from './rentService';
 
 // Excel／CSV 匯入：租約名冊（物件、房間、房客、租約）與收款紀錄。
 // 流程：parse（讀檔、猜欄位）→ preview（逐列模擬，不寫入）→ run（實際寫入，略過有錯的列）。
@@ -11,20 +12,29 @@ export class ImportError extends Error {}
 
 export type ImportType = 'lease' | 'payment';
 
-export const FIELDS: Record<ImportType, { key: string; label: string; required?: boolean; hints: string[] }[]> = {
+// avoid：「包含」比對時，標題含這些字就不算（例：「戶籍地址」不能被當成物件地址）
+export const FIELDS: Record<ImportType, { key: string; label: string; required?: boolean; hints: string[]; avoid?: string[] }[]> = {
   lease: [
     { key: 'property', label: '物件名稱', required: true, hints: ['物件', '物件名稱', '建物', '大樓', '房屋', '房產', '社區', '案名', 'property', 'building'] },
-    { key: 'address', label: '地址', hints: ['地址', '物件地址', 'address'] },
+    { key: 'address', label: '地址', hints: ['地址', '物件地址', 'address'], avoid: ['戶籍', '通訊', '聯絡', '公司', '寄送'] },
     { key: 'unitNumber', label: '房號', required: true, hints: ['房號', '房間', '房間號碼', '戶別', '室', 'room', 'unit'] },
     { key: 'floor', label: '樓層', hints: ['樓層', '樓', 'floor'] },
     { key: 'monthlyRent', label: '月租金', hints: ['月租金', '租金', '月租', '每月租金', 'rent'] },
     { key: 'tenantName', label: '房客姓名', hints: ['房客', '房客姓名', '租客', '租客姓名', '承租人', '姓名', 'tenant', 'name'] },
-    { key: 'phone', label: '電話', hints: ['電話', '手機', '聯絡電話', '行動電話', 'phone', 'mobile'] },
+    { key: 'phone', label: '電話', hints: ['電話', '手機', '聯絡電話', '行動電話', 'phone', 'mobile'], avoid: ['緊急'] },
     { key: 'email', label: 'Email', hints: ['email', 'e-mail', '信箱', '電子郵件'] },
     { key: 'idNumber', label: '身分證字號', hints: ['身分證', '身分證字號', '身份證', '證號', 'id'] },
-    { key: 'emergencyContact', label: '緊急聯絡人', hints: ['緊急聯絡人', '緊急聯絡', '緊急電話'] },
+    { key: 'emergencyPhone', label: '緊急聯絡電話', hints: ['緊急聯絡電話', '緊急聯絡人電話', '緊急電話', '緊急聯絡手機'] },
+    { key: 'emergencyContact', label: '緊急聯絡人', hints: ['緊急聯絡人', '緊急聯絡'] },
+    { key: 'birthday', label: '生日', hints: ['生日', '出生日期', '出生年月日', 'birthday'] },
+    { key: 'registeredAddress', label: '戶籍地址', hints: ['戶籍地址', '戶籍地', '戶籍'] },
+    { key: 'mailingAddress', label: '通訊地址', hints: ['通訊地址', '聯絡地址', '通訊處', '寄送地址'] },
+    { key: 'companyName', label: '公司名稱（承租人是公司時）', hints: ['公司名稱', '承租公司', '法人名稱', '公司'] },
+    { key: 'companyTaxId', label: '統一編號', hints: ['統一編號', '統編', '公司統編'] },
+    { key: 'leaseType', label: '租約類型（定期／不定期）', hints: ['租約類型', '租期類型', '合約類型', '租約種類', '定期不定期'] },
     { key: 'startDate', label: '租約起日', hints: ['起租日', '租約起日', '開始日', '起日', '租期開始', '入住日', '開始日期', 'start'] },
-    { key: 'endDate', label: '租約迄日', hints: ['到期日', '租約迄日', '結束日', '迄日', '租期結束', '到期', '結束日期', 'end'] },
+    { key: 'endDate', label: '租約迄日（空白＝不定期）', hints: ['到期日', '租約迄日', '結束日', '迄日', '租期結束', '到期', '結束日期', 'end'] },
+    { key: 'billingCycle', label: '繳費週期', hints: ['繳費週期', '繳租週期', '付款週期', '收租週期', '繳別', '週期'] },
     { key: 'deposit', label: '押金', hints: ['押金', '保證金', 'deposit'] },
     { key: 'rentDueDay', label: '每月繳租日', hints: ['繳租日', '繳費日', '每月繳租日', '應繳日', '收租日'] },
     { key: 'depositPaid', label: '押金已收', hints: ['押金已收', '押金狀態', '已收押金'] },
@@ -114,7 +124,8 @@ export function guessMapping(type: ImportType, headers: string[]) {
   for (const pass of ['exact', 'contains'] as const) {
     for (const f of FIELDS[type]) {
       if (map[f.key] !== undefined) continue;
-      const idx = headers.findIndex((h, i) => !used.has(i) && f.hints.some((k) => (pass === 'exact' ? norm(h) === norm(k) : norm(h).includes(norm(k)) && norm(k).length >= 2)));
+      const idx = headers.findIndex((h, i) => !used.has(i) && f.hints.some((k) => (pass === 'exact' ? norm(h) === norm(k)
+        : norm(h).includes(norm(k)) && norm(k).length >= 2 && !(f.avoid ?? []).some((a) => norm(h).includes(norm(a))))));
       if (idx >= 0) { map[f.key] = idx; used.add(idx); }
     }
   }
@@ -231,21 +242,65 @@ class Ctx {
     return { ref, created: true };
   }
 
-  async tenant(name: string, phone: string, extra: { email?: string; idNumber?: string; emergencyContact?: string }) {
+  async tenant(name: string, phone: string, extra: TenantExtra) {
     const k = tenantKeyOf(name, phone);
     if (this.tenants.has(k)) return { ref: this.tenants.get(k)!, created: false };
     const p = digits(phone);
     // 電話比對只看數字（系統裡可能存成 0912-345-678）；沒電話就用姓名找沒電話的房客
     if (!this.allTenants) this.allTenants = await this.db.tenant.findMany({ where: { userId: this.userId }, select: { id: true, name: true, phone: true } });
     const found = this.allTenants.find((t) => (p ? digits(t.phone) === p : !digits(t.phone) && key(t.name) === key(name)));
-    if (found) { this.tenants.set(k, found); return { ref: found, created: false }; }
+    if (found) {
+      this.tenants.set(k, found);
+      const filled = this.commit ? await fillBlanks(this.db, found.id, extra) : [];
+      return { ref: found, created: false, filled };
+    }
     const ref = this.commit
-      ? await this.db.tenant.create({ data: { userId: this.userId, name: name.trim(), phone: p || '', email: extra.email || null, idNumber: extra.idNumber?.toUpperCase() || null, emergencyContact: extra.emergencyContact || null } })
+      ? await this.db.tenant.create({ data: { userId: this.userId, name: name.trim(), phone: p || '', ...tenantData(extra) } })
       : 'new' as const;
     this.tenants.set(k, ref);
     return { ref, created: true };
   }
 }
+
+interface TenantExtra {
+  email?: string; idNumber?: string; emergencyContact?: string; emergencyPhone?: string;
+  birthday?: string | null; registeredAddress?: string; mailingAddress?: string; companyName?: string; companyTaxId?: string;
+}
+
+function tenantData(x: TenantExtra) {
+  const company = !!(x.companyName || x.companyTaxId);
+  return {
+    email: x.email || null, idNumber: x.idNumber?.toUpperCase() || null, emergencyContact: x.emergencyContact || null,
+    emergencyPhone: x.emergencyPhone || null, birthday: x.birthday ? new Date(x.birthday) : null,
+    registeredAddress: x.registeredAddress || null, mailingAddress: x.mailingAddress || null,
+    tenantType: company ? 'COMPANY' : 'PERSON', companyName: x.companyName || null, companyTaxId: x.companyTaxId || null,
+  };
+}
+
+/** 已存在的房客：只補系統裡還空著的欄位，不覆蓋已經有的資料 */
+async function fillBlanks(db: Tx | typeof prisma, id: string, x: TenantExtra) {
+  const cur = await db.tenant.findUnique({ where: { id } });
+  if (!cur) return [];
+  const want = tenantData(x) as Record<string, unknown>;
+  const data: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(want)) {
+    if (k === 'tenantType') continue;
+    if (v != null && (cur as any)[k] == null) data[k] = v;
+  }
+  if ((data.companyName || data.companyTaxId) && cur.tenantType !== 'COMPANY') data.tenantType = 'COMPANY';
+  if (Object.keys(data).length) await db.tenant.update({ where: { id }, data });
+  return Object.keys(data).filter((k) => k !== 'tenantType');
+}
+
+const CYCLE_WORDS: [RegExp, number][] = [[/^(1|月|月繳|每月|單月|1個?月)$/, 1], [/^(2|雙月|雙月繳|兩個?月|2個?月)$/, 2], [/^(3|季|季繳|每季|3個?月|三個?月)$/, 3], [/^(6|半年|半年繳|6個?月|六個?月)$/, 6], [/^(12|年|年繳|每年|一年|12個?月)$/, 12]];
+export function parseCycle(s: string): number | null {
+  const t = s.trim().replace(/\s/g, '');
+  if (!t) return 1;
+  for (const [re, n] of CYCLE_WORDS) if (re.test(t)) return n;
+  return null;
+}
+
+const OPEN_WORDS = /^(不定期|無|無期限|-|—|－|n\/?a)$/i;
 
 const tenantKeyOf = (name: string, phone: string) => (digits(phone) ? `p:${digits(phone)}` : `n:${key(name)}`);
 
@@ -270,25 +325,42 @@ async function leaseRow(ctx: Ctx, row: string[], m: Record<string, number>, opts
   const email = v('email');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) r.warnings.push(`Email「${email}」格式怪怪的，照樣匯入`);
   const startRaw = v('startDate'); const endRaw = v('endDate');
+  const typeRaw = v('leaseType');
   const start = startRaw ? parseDate(startRaw) : null;
-  const end = endRaw ? parseDate(endRaw) : null;
+  if (typeRaw && !/^(不?定期|定期租約|不定期租約)$/.test(typeRaw.replace(/\s/g, ''))) r.errors.push(`租約類型「${typeRaw}」要填「定期」或「不定期」`);
+  const saysOpen = /不定期/.test(typeRaw) || OPEN_WORDS.test(endRaw);
+  const end = endRaw && !OPEN_WORDS.test(endRaw) ? parseDate(endRaw) : null;
   if (startRaw && !start) r.errors.push(`租約起日「${startRaw}」看不懂（例：2026/1/1 或 115/1/1）`);
-  if (endRaw && !end) r.errors.push(`租約迄日「${endRaw}」看不懂`);
-  if (start && end && end <= start) r.errors.push('租約迄日要晚於起日');
+  if (endRaw && !OPEN_WORDS.test(endRaw) && !end) r.errors.push(`租約迄日「${endRaw}」看不懂`);
+  if (saysOpen && end && /不定期/.test(typeRaw)) r.warnings.push('租約類型填不定期，迄日不採用');
+  const cycle = parseCycle(v('billingCycle'));
+  if (cycle === null) r.errors.push(`繳費週期「${v('billingCycle')}」看不懂（月繳、雙月繳、季繳、半年繳、年繳）`);
+  const birthdayRaw = v('birthday');
+  const birthday = birthdayRaw ? parseDate(birthdayRaw) : null;
+  if (birthdayRaw && !birthday) r.warnings.push(`生日「${birthdayRaw}」看不懂，不匯入生日`);
+  const taxId = v('companyTaxId').replace(/\s/g, '');
+  if (taxId && !/^\d{8}$/.test(taxId)) r.warnings.push(`統一編號「${taxId}」不是 8 碼數字，照樣匯入`);
+  if (start && end && end <= start && !/不定期/.test(typeRaw)) r.errors.push('租約迄日要晚於起日');
   const deposit = parseMoney(v('deposit'));
   if (Number.isNaN(deposit)) r.errors.push(`押金「${v('deposit')}」不是數字`);
   const dueRaw = v('rentDueDay').replace(/[號日每月]/g, '');
   const dueDay = dueRaw ? Number(dueRaw) : start ? Number(start.slice(8, 10)) : 5;
   if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) r.errors.push(`繳租日「${v('rentDueDay')}」要是 1～31`);
-  const wantsContract = !!tenantName && (!!start || !!end);
+  const wantsContract = !!tenantName && (!!start || !!end || (saysOpen && !!startRaw));
   if (tenantName && !wantsContract) r.warnings.push('沒有租約起迄日，只建立房客資料');
-  if (wantsContract && (!start || !end)) r.errors.push('租約起日、迄日都要填');
+  if (wantsContract && !start) r.errors.push('租約起日要填');
+  // 有起日、沒迄日：當成不定期租約（明寫「不定期」就不另外提醒）
+  const fixedTerm = /^定期/.test(typeRaw.replace(/\s/g, ''));
+  const openEnded = wantsContract && !!start && (/不定期/.test(typeRaw) || (!end && !fixedTerm));
+  if (openEnded && !saysOpen && !/不定期/.test(typeRaw)) r.warnings.push('沒有填迄日，視為不定期租約');
+  if (wantsContract && !openEnded && fixedTerm && !end) r.errors.push('定期租約要填迄日');
   if (wantsContract && !(rent && rent > 0)) r.errors.push('有租約的列要填月租金');
   if (!tenantName && (phone || start)) r.errors.push('有電話或租期但沒有房客姓名');
   if (tenantName && !digits(phone)) r.warnings.push('沒有電話，之後綁 LINE、聯絡會不方便');
   if (r.errors.length) return;
 
-  r.summary = [propName, unitNumber, tenantName, start && end ? `${start}～${end}` : '', rent ? `$${rent.toLocaleString()}` : ''].filter(Boolean).join('・');
+  const endStr = openEnded ? '2099-12-31' : end;
+  r.summary = [propName, unitNumber, tenantName, start && openEnded ? `${start}～不定期` : start && end ? `${start}～${end}` : '', rent ? `$${rent.toLocaleString()}${cycle && cycle > 1 ? `（${({ 2: '雙月繳', 3: '季繳', 6: '半年繳', 12: '年繳' } as Record<number, string>)[cycle]}）` : ''}` : ''].filter(Boolean).join('・');
   const prop = await ctx.property(propName, v('address'));
   if (prop.created) r.actions.push(`新增物件「${propName}」`);
   const unit = await ctx.unit(prop.ref, propName, unitNumber, floor, rent);
@@ -297,8 +369,11 @@ async function leaseRow(ctx: Ctx, row: string[], m: Record<string, number>, opts
     if (!prop.created && !unit.created) { r.status = 'skip'; r.actions.push('房間已存在，略過'); }
     return;
   }
-  const ten = await ctx.tenant(tenantName, phone, { email, idNumber: v('idNumber'), emergencyContact: v('emergencyContact') });
-  r.actions.push(ten.created ? `新增房客「${tenantName}」` : `沿用房客「${tenantName}」`);
+  const ten = await ctx.tenant(tenantName, phone, {
+    email, idNumber: v('idNumber'), emergencyContact: v('emergencyContact'), emergencyPhone: v('emergencyPhone'),
+    birthday, registeredAddress: v('registeredAddress'), mailingAddress: v('mailingAddress'), companyName: v('companyName'), companyTaxId: taxId,
+  });
+  r.actions.push(ten.created ? `新增房客「${tenantName}」${v('companyName') || taxId ? '（公司）' : ''}` : `沿用房客「${tenantName}」${ten.filled?.length ? '（補上空白欄位）' : ''}`);
   if (!wantsContract) return;
 
   const uk = `${key(propName)}|${key(unitNumber)}`;
@@ -310,14 +385,14 @@ async function leaseRow(ctx: Ctx, row: string[], m: Record<string, number>, opts
     return;
   }
   const today = todayStr();
-  const status: 'EXPIRED' | 'ACTIVE' = end! < today ? 'EXPIRED' : 'ACTIVE';
+  const status: 'EXPIRED' | 'ACTIVE' = endStr! < today ? 'EXPIRED' : 'ACTIVE';
   if (status === 'ACTIVE') {
-    const clash = existing.find((c) => ['ACTIVE', 'PENDING'].includes(c.status) && c.tenantKey !== tk && c.start <= end! && c.end >= start!);
-    if (clash) { r.errors.push(`這間 ${clash.start}～${clash.end} 已經有別人的租約，期間重疊`); r.actions = []; r.status = 'error'; return; }
+    const clash = existing.find((c) => ['ACTIVE', 'PENDING'].includes(c.status) && c.tenantKey !== tk && c.start <= endStr! && c.end >= start!);
+    if (clash) { r.errors.push(`這間 ${clash.start}～${clash.end >= '2099-12-31' ? '不定期' : clash.end} 已經有別人的租約，期間重疊`); r.actions = []; r.status = 'error'; return; }
   }
-  r.actions.push(`新增租約（${status === 'EXPIRED' ? '已到期' : '生效中'}）`);
+  r.actions.push(`新增${openEnded ? '不定期' : ''}租約（${status === 'EXPIRED' ? '已到期' : '生效中'}）`);
   if (deposit === null) r.warnings.push('沒填押金，記為 0');
-  existing.push({ tenantKey: tk, start: start!, end: end!, status });
+  existing.push({ tenantKey: tk, start: start!, end: endStr!, status });
   ctx.contracts.set(uk, existing);
 
   if (!ctx.commit) return;
@@ -325,32 +400,30 @@ async function leaseRow(ctx: Ctx, row: string[], m: Record<string, number>, opts
   const tenantId = (ten.ref as { id: string }).id;
   const contract = await ctx.db.contract.create({
     data: {
-      unitId, tenantId, startDate: new Date(start!), endDate: new Date(end!), monthlyRent: rent!, depositAmount: deposit ?? 0,
-      depositPaid: yes(v('depositPaid')), rentDueDay: dueDay, status, notes: v('notes') || null,
+      unitId, tenantId, startDate: new Date(start!), endDate: openEnded ? OPEN_END : new Date(end!), openEnded, billingCycle: cycle ?? 1,
+      monthlyRent: rent!, depositAmount: deposit ?? 0, depositPaid: yes(v('depositPaid')), rentDueDay: dueDay, status, notes: v('notes') || null,
     },
   });
   if (status === 'ACTIVE') await ctx.db.unit.update({ where: { id: unitId }, data: { status: 'OCCUPIED' } });
   await createBills(ctx.db, contract, opts.pastBills ?? 'skip');
 }
 
-/** 匯入的租約要產生哪些帳單：預設只從本月起（不把過去月份全變欠租） */
-async function createBills(db: Tx | typeof prisma, c: { id: string; startDate: Date; endDate: Date; monthlyRent: Prisma.Decimal; rentDueDay: number; status: string }, past: 'skip' | 'paid' | 'unpaid') {
+/** 匯入的租約要產生哪些帳單：照合約的繳費週期排帳期，預設只從本期起（不把過去月份全變欠租） */
+async function createBills(db: Tx | typeof prisma, c: Parameters<typeof periodsOf>[0] & { id: string; rentDueDay: number; status: string }, past: 'skip' | 'paid' | 'unpaid') {
   const now = new Date(Date.now() + 8 * 3600e3);
-  const thisMonth = now.getUTCFullYear() * 12 + now.getUTCMonth();
-  const first = c.startDate.getUTCFullYear() * 12 + c.startDate.getUTCMonth();
-  const last = Math.min(c.endDate.getUTCFullYear() * 12 + c.endDate.getUTCMonth(), thisMonth + 2);
+  const thisMonth = monthIndex(now.getUTCFullYear(), now.getUTCMonth() + 1);
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const data: Prisma.RentRecordCreateManyInput[] = [];
-  for (let i = first; i <= last; i++) {
-    const year = Math.floor(i / 12); const month = (i % 12) + 1;
-    const due = rentDueDate(year, month, c.rentDueDay);
-    const isPast = i < thisMonth;
+  for (const p of periodsOf(c, thisMonth + 2)) {
+    const due = rentDueDate(p.year, p.month, c.rentDueDay);
+    const isPast = monthIndex(p.year, p.month) + p.months - 1 < thisMonth; // 整期都在本月之前
     if (isPast && past === 'skip') continue;
     if (c.status === 'EXPIRED' && past === 'skip') continue;
     const paid = isPast && past === 'paid';
+    const { amount, items } = billFor(c, p.months, p);
     data.push({
-      contractId: c.id, year, month, dueDate: due, amount: c.monthlyRent,
-      ...(paid ? { status: 'PAID', paidAmount: c.monthlyRent, paidDate: due, paymentMethod: 'TRANSFER', notes: '匯入：過去月份視為已繳' } : { status: due < today ? 'OVERDUE' : 'PENDING' }),
+      contractId: c.id, year: p.year, month: p.month, months: p.months, dueDate: due, amount, items: items as any,
+      ...(paid ? { status: 'PAID', paidAmount: amount, paidDate: due, paymentMethod: 'TRANSFER', notes: '匯入：過去月份視為已繳' } : { status: due < today ? 'OVERDUE' : 'PENDING' }),
     });
   }
   if (data.length) await db.rentRecord.createMany({ data, skipDuplicates: true });
@@ -454,10 +527,11 @@ export async function processImport(userId: string, input: Input, commit: boolea
 export function template(type: ImportType) {
   const sample: Record<ImportType, (string | number)[][]> = {
     lease: [
-      ['物件名稱', '地址', '房號', '樓層', '月租金', '房客姓名', '電話', 'Email', '身分證字號', '緊急聯絡人', '租約起日', '租約迄日', '押金', '每月繳租日', '押金已收', '備註'],
-      ['幸福公寓', '台北市大安區和平東路一段 1 號', 'A101', 1, 12000, '王小明', '0912345678', 'ming@example.com', '', '王媽媽 0911222333', '2026/01/01', '2026/12/31', 24000, 5, '是', ''],
-      ['幸福公寓', '台北市大安區和平東路一段 1 號', 'A102', 1, 11500, '陳美麗', '0922333444', '', '', '', '115/03/01', '116/02/28', 23000, 1, '是', '民國年也可以'],
-      ['幸福公寓', '台北市大安區和平東路一段 1 號', 'A201', 2, 13000, '', '', '', '', '', '', '', '', '', '', '空房：只建房間'],
+      ['物件名稱', '地址', '房號', '樓層', '月租金', '房客姓名', '電話', 'Email', '身分證字號', '生日', '戶籍地址', '通訊地址', '緊急聯絡人', '緊急聯絡電話', '公司名稱', '統一編號', '租約類型', '租約起日', '租約迄日', '繳費週期', '押金', '每月繳租日', '押金已收', '備註'],
+      ['幸福公寓', '台北市大安區和平東路一段 1 號', 'A101', 1, 12000, '王小明', '0912345678', 'ming@example.com', '', '1995/04/12', '', '', '王媽媽', '0911222333', '', '', '定期', '2026/01/01', '2026/12/31', '月繳', 24000, 5, '是', ''],
+      ['幸福公寓', '台北市大安區和平東路一段 1 號', 'A102', 1, 11500, '陳美麗', '0922333444', '', '', '', '', '', '', '', '', '', '定期', '115/03/01', '116/02/28', '季繳', 23000, 1, '是', '民國年也可以'],
+      ['幸福公寓', '台北市大安區和平東路一段 1 號', 'A103', 1, 15000, '林經理', '0933444555', '', '', '', '', '', '', '', '好棒股份有限公司', '12345675', '不定期', '2026/06/01', '', '月繳', 30000, 5, '是', '公司承租、不定期：迄日留空'],
+      ['幸福公寓', '台北市大安區和平東路一段 1 號', 'A201', 2, 13000, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '空房：只建房間'],
     ],
     payment: [
       ['物件名稱', '房號', '房客姓名', '期別', '應繳金額', '實收金額', '收款日', '付款方式', '備註'],

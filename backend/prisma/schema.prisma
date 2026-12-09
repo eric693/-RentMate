@@ -153,6 +153,7 @@ model Contract {
   signerName    String?
   signViewedAt  DateTime? // 租客第一次開啟簽署連結
   signature     ContractSignature?
+  coSigners     ContractCoSigner[]
   createdAt     DateTime           @default(now())
 
   // 合規檢查結果（內政部定型化契約應記載/不得記載事項）
@@ -675,6 +676,27 @@ model ContractSignature {
   createdAt  DateTime @default(now())
 
   contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+}
+
+// 共同承租人各自的簽署連結與存證（name+phone 對應合約 coTenants 裡 signer=true 的那位）
+model ContractCoSigner {
+  id         String    @id @default(cuid())
+  contractId String
+  name       String
+  phone      String    @default("")
+  token      String    @unique
+  viewedAt   DateTime?
+  signedAt   DateTime?
+  signerName String?
+  image      String?   @db.Text
+  document   String?   @db.Text
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId])
 }
 
 // 房東自己的 LINE 官方帳號（Messaging API channel）。沒設定的房東用系統預設帳號（.env）。

@@ -15,7 +15,7 @@ export const CYCLES: Record<number, string> = { 1: '月繳', 2: '雙月繳', 3: 
 
 export type FeeKind = 'INCOME' | 'PASS';
 export interface ContractFee { name: string; amount: number; kind: FeeKind }
-export interface BillItem { name: string; amount: number; kind: 'RENT' | FeeKind }
+export interface BillItem { name: string; amount: number; kind: 'RENT' | FeeKind | 'SUBSIDY' }
 
 export interface ScheduleContract {
   id: string;
@@ -25,6 +25,7 @@ export interface ScheduleContract {
   rentDueDay: number;
   billingCycle: number;
   fees: Prisma.JsonValue | null;
+  subsidy?: Prisma.JsonValue | null;
 }
 
 /** 合約的每月固定費用，壞資料一律略過 */
@@ -90,12 +91,38 @@ export function periodContaining(c: ScheduleContract, year: number, month: numbe
   return { ...fromIndex(start), months: Math.min(cycle, last - start + 1) };
 }
 
-/** 一期帳單的金額與明細 */
-export function billFor(c: ScheduleContract, months: number): { amount: number; items: BillItem[] } {
+/**
+ * 租金補貼由政府直接撥給房東（已核定）時，每月補貼額從房客的帳單扣掉。
+ * 補貼起訖日以月為單位比對；撥給房客的補貼跟房東帳單無關，不扣。
+ */
+export function subsidyMonths(c: { subsidy?: Prisma.JsonValue | null }, start: { year: number; month: number }, months: number) {
+  const s = c.subsidy as any;
+  if (!s || s.status !== 'APPROVED' || s.payout !== 'LANDLORD' || !(Number(s.amount) > 0)) return { perMonth: 0, n: 0 };
+  const idx = (d: string) => { const [y, m] = d.split('-').map(Number); return monthIndex(y, m); };
+  const from = s.start ? idx(s.start) : -Infinity;
+  const to = s.end ? idx(s.end) : Infinity;
+  const first = monthIndex(start.year, start.month);
+  let n = 0;
+  for (let i = first; i < first + months; i++) if (i >= from && i <= to) n++;
+  return { perMonth: Math.round(Number(s.amount)), n };
+}
+
+/** 一期帳單的金額與明細（start＝這期第一個月，用來比對補貼期間） */
+export function billFor(c: ScheduleContract, months: number, start?: { year: number; month: number }): { amount: number; items: BillItem[] } {
   const rent = Math.round(Number(c.monthlyRent));
   const items: BillItem[] = [{ name: '租金', amount: rent * months, kind: 'RENT' }];
   for (const f of feesOf(c)) items.push({ name: f.name, amount: f.amount * months, kind: f.kind });
-  return { amount: items.reduce((s, i) => s + i.amount, 0), items };
+  if (start) {
+    const sub = subsidyMonths(c, start, months);
+    if (sub.n) items.push({ name: '租金補貼（政府撥付房東）', amount: -Math.min(sub.perMonth, rent) * sub.n, kind: 'SUBSIDY' });
+  }
+  return { amount: Math.max(0, items.reduce((s, i) => s + i.amount, 0)), items };
+}
+
+/** 帳單裡由政府直接撥給房東的補貼（收入要加回來） */
+export function subsidyOf(r: { items: Prisma.JsonValue | null }) {
+  if (!Array.isArray(r.items)) return 0;
+  return -(r.items as any[]).filter((i) => i?.kind === 'SUBSIDY').reduce((s, i) => s + Number(i?.amount ?? 0), 0);
 }
 
 /** 帳單的「排程金額」：items 加總；舊帳單沒有 items 就是月租 × 月數 */
@@ -125,7 +152,7 @@ export const periodLabel = (r: { year: number; month: number; months?: number | 
 /** 建一期帳單（已存在就不動）。回傳是否新建 */
 async function upsertPeriod(c: ScheduleContract, p: Period, today: Date) {
   const dueDate = rentDueDate(p.year, p.month, c.rentDueDay);
-  const { amount, items } = billFor(c, p.months);
+  const { amount, items } = billFor(c, p.months, p);
   const exists = await prisma.rentRecord.findUnique({ where: { contractId_year_month: { contractId: c.id, year: p.year, month: p.month } }, select: { id: true } });
   if (exists) return false;
   await prisma.rentRecord.create({
@@ -190,7 +217,7 @@ export async function rebuildSchedule(contractId: string, now = new Date(), opts
   for (const r of records.filter((r) => !untouched(r) && meterIds.has(r.id) && !(Number(r.paidAmount ?? 0) > 0) && r._count.invoiceLinks === 0)) {
     const p = periodContaining(fresh, r.year, r.month);
     const extra = Number(r.amount) - baseAmountOf(r, c);
-    const next = p && p.year === r.year && p.month === r.month ? billFor(fresh, p.months) : { amount: 0, items: [] as BillItem[] };
+    const next = p && p.year === r.year && p.month === r.month ? billFor(fresh, p.months, p) : { amount: 0, items: [] as BillItem[] };
     await prisma.rentRecord.update({
       where: { id: r.id },
       data: { amount: Math.max(0, next.amount + extra), items: next.items as any, months: p?.months ?? r.months, dueDate: rentDueDate(r.year, r.month, fresh.rentDueDay) },

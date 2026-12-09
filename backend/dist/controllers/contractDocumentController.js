@@ -17,6 +17,7 @@ const rentService_1 = require("../services/rentService");
 const app_1 = require("../app");
 const lineService_1 = require("../services/lineService");
 const lineFlex_1 = require("../services/lineFlex");
+const contractController_1 = require("./contractController");
 const contractDocumentService_1 = require("../services/contractDocumentService");
 async function ownedContract(userId, contractId) {
     return app_1.prisma.contract.findFirst({
@@ -169,10 +170,15 @@ async function previewDocument(req, res) {
 }
 /** 租客端／簽署頁用的完稿（無需登入，靠 signToken 授權）。 */
 async function getDocumentByToken(req, res) {
-    const contract = await app_1.prisma.contract.findUnique({ where: { signToken: req.params.token } });
-    if (!contract) {
+    const found = await (0, contractController_1.resolveSignToken)(req.params.token);
+    if (!found) {
         res.status(404).json({ error: '連結無效或已過期' });
         return;
     }
-    res.json({ rendered: await (0, contractDocumentService_1.renderDocument)(contract.id) });
+    // 共同承租人簽過就給簽署當下的全文，跟存證一致
+    if (found.coSigner?.signedAt && found.coSigner.document) {
+        res.json({ rendered: found.coSigner.document });
+        return;
+    }
+    res.json({ rendered: await (0, contractDocumentService_1.renderDocument)(found.contract.id) });
 }

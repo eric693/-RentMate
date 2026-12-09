@@ -148,6 +148,7 @@ router.put('/contracts/:id', auth_1.requireAuth, contractController_1.updateCont
 router.delete('/contracts/:id', auth_1.requireAuth, crudController_1.deleteContract);
 router.post('/contracts/:id/sign-invite', auth_1.requireAuth, contractController_1.generateSignInvite);
 router.get('/contracts/:id/signing', auth_1.requireAuth, contractController_1.getSigning);
+router.post('/contracts/:id/co-signers/:signerId/reset', auth_1.requireAuth, contractController_1.resetCoSigner);
 router.post('/contracts/:id/renew', auth_1.requireAuth, contractController_1.renewContractApi);
 router.post('/contracts/:id/terminate', auth_1.requireAuth, leaseController_1.terminateContract);
 router.post('/contracts/:id/open-ended', auth_1.requireAuth, leaseController_1.toOpenEnded);
