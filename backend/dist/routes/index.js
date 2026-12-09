@@ -37,6 +37,8 @@ const automationController_1 = require("../controllers/automationController");
 const receiptService_1 = require("../services/receiptService");
 const express_1 = require("express");
 const einv = __importStar(require("../controllers/einvoiceController"));
+const parcel = __importStar(require("../controllers/parcelController"));
+const importController_1 = require("../controllers/importController");
 const auth_1 = require("../middleware/auth");
 const userController_1 = require("../controllers/userController");
 const tenantAuth_1 = require("../middleware/tenantAuth");
@@ -201,6 +203,8 @@ router.get('/finance-overview', auth_1.requireAuth, collectionWorkbenchControlle
 router.get('/roi', auth_1.requireAuth, roiController_1.getROIAnalysis);
 router.get('/tax-export', auth_1.requireAuth, taxExportController_1.exportTaxReport);
 router.get('/tax-export/precheck', auth_1.requireAuth, taxExportController_2.taxPrecheck);
+router.get('/tax-export/deposit-interest', auth_1.requireAuth, taxExportController_2.getDepositInterest);
+router.put('/tax-export/deposit-rate', auth_1.requireAuth, taxExportController_2.setDepositRate);
 // Utility bills（水電費分攤）
 router.get('/utility-bills', auth_1.requireAuth, utilityBillController_1.getUtilityBills);
 router.post('/utility-bills/preview', auth_1.requireAuth, utilityBillController_1.previewUtilitySplit);
@@ -290,6 +294,21 @@ router.post('/meter-readings/:id/confirm', auth_1.requireAuth, automationControl
 router.post('/meter-readings/:id/reject', auth_1.requireAuth, automationController_1.rejectMeterReading);
 router.get('/receipts/:id', receiptService_1.getReceipt); // 公開：憑簽章
 router.get('/einvoice-proof/:id', einv.publicProof); // 公開：憑簽章
+// 包裹代收
+router.get('/parcels', auth_1.requireAuth, parcel.listParcels);
+router.post('/parcels', auth_1.requireAuth, parcel.createParcel);
+router.put('/parcels/:id', auth_1.requireAuth, parcel.updateParcel);
+router.post('/parcels/:id/pickup', auth_1.requireAuth, parcel.pickupParcel);
+router.post('/parcels/:id/return', auth_1.requireAuth, parcel.returnParcel);
+router.post('/parcels/:id/undo', auth_1.requireAuth, parcel.undoParcel);
+router.post('/parcels/:id/notify', auth_1.requireAuth, parcel.notifyParcel);
+router.delete('/parcels/:id', auth_1.requireAuth, parcel.deleteParcel);
+// Excel 匯入（租約名冊、收款紀錄）
+router.get('/import/fields', auth_1.requireAuth, importController_1.importFields);
+router.get('/import/template', auth_1.requireAuth, importController_1.importTemplate);
+router.post('/import/parse', auth_1.requireAuth, importController_1.parseImport);
+router.post('/import/preview', auth_1.requireAuth, importController_1.previewImport);
+router.post('/import/run', auth_1.requireAuth, importController_1.runImport);
 // 電子發票（平台金鑰只有管理員能改）
 router.get('/einvoice-config', auth_1.requireAuth, einv.getConfig);
 router.put('/einvoice-config', auth_1.requireAuth, auth_1.requireAdmin, einv.saveConfig);

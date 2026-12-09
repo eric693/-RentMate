@@ -12,7 +12,7 @@ const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const app_1 = require("../app");
 const publicUser = {
-    id: true, email: true, name: true, role: true, permissions: true, ownerId: true, createdAt: true,
+    id: true, email: true, name: true, role: true, permissions: true, propertyIds: true, ownerId: true, createdAt: true,
 };
 /** 登入帳號統一去空白、轉小寫，避免大小寫不同被當成兩個帳號 */
 const normalizeAccount = (v) => String(v ?? '').trim().toLowerCase();

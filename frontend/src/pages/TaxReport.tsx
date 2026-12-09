@@ -29,6 +29,12 @@ const TYPE_LABEL: Record<string, string> = {
   AMOUNT_JUMP: '金額異常',
 };
 
+interface DepositInterest {
+  year: number; rate: number; defaultRate: number; total: number; deposits: number;
+  rows: { contractId: string; property: string; unit: string; tenant: string; deposit: number; from: string; to: string; days: number; interest: number }[];
+}
+const NT = (n: number) => `NT$${Math.round(n).toLocaleString()}`;
+
 export default function TaxReport() {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear() - 1);
@@ -37,6 +43,15 @@ export default function TaxReport() {
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => { runPrecheck(); }, [year]);
+
+  // 押金設算息
+  const [di, setDi] = useState<DepositInterest | null>(null);
+  const [rate, setRate] = useState('');
+  const loadDi = () => api.get(`/tax-export/deposit-interest?year=${year}`).then((r) => { setDi(r.data); setRate(String(r.data.rate)); }).catch(() => {});
+  useEffect(() => { loadDi(); }, [year]);
+  async function saveRate(v: string | null) {
+    try { await api.put('/tax-export/deposit-rate', { rate: v }); loadDi(); } catch { /* 已提示 */ }
+  }
 
   async function runPrecheck() {
     setLoading(true);
@@ -119,6 +134,46 @@ export default function TaxReport() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {di && (
+            <div className="card mt-5">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                  <div className="font-semibold text-gray-800">押金設算息試算</div>
+                  <div className="text-xs text-gray-500 mt-0.5">個人出租收押金，要按郵政一年期定期儲金固定利率設算利息，併入租賃收入申報。</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-xs text-gray-400">{year} 年度設算息合計</div>
+                  <div className="text-xl font-bold text-gray-800">{NT(di.total)}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 mt-3 text-sm flex-wrap">
+                <span className="text-gray-500">年利率</span>
+                <input className="input h-8 w-24 text-sm" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} onBlur={() => rate !== String(di.rate) && saveRate(rate)} />
+                <span className="text-gray-500">%</span>
+                {di.rate !== di.defaultRate && <button onClick={() => saveRate(null)} className="text-xs text-brand">恢復預設 {di.defaultRate}%</button>}
+                <span className="text-xs text-gray-400">每年 1 月 1 日依中華郵政一年期定期儲金固定利率更新</span>
+              </div>
+              {di.rows.length === 0 ? <p className="text-sm text-gray-400 mt-3">{year} 年度沒有收押金的租約。</p> : (
+                <div className="mt-3 border border-gray-100 rounded-xl overflow-x-auto">
+                  <table className="w-full text-sm min-w-[520px]">
+                    <thead className="bg-gray-50 text-xs text-gray-500"><tr><th className="text-left px-3 py-2">房間</th><th className="text-left px-3 py-2">房客</th><th className="text-right px-3 py-2">押金</th><th className="text-left px-3 py-2">當年度租用</th><th className="text-right px-3 py-2">設算息</th></tr></thead>
+                    <tbody>
+                      {di.rows.map((r) => (
+                        <tr key={r.contractId} className="border-t border-gray-50">
+                          <td className="px-3 py-1.5 whitespace-nowrap">{r.property} {r.unit}</td><td className="px-3 py-1.5">{r.tenant}</td>
+                          <td className="px-3 py-1.5 text-right">{NT(r.deposit)}</td>
+                          <td className="px-3 py-1.5 text-xs text-gray-500 whitespace-nowrap">{r.from.slice(5).replace('-', '/')}～{r.to.slice(5).replace('-', '/')}（{r.days} 天）</td>
+                          <td className="px-3 py-1.5 text-right font-medium">{NT(r.interest)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="text-xs text-gray-400 mt-2">計算：押金 × 年利率 × 當年度租用天數 ÷ 全年天數。押金已退還的算到退還日。匯出的 Excel 也有這張表。</p>
             </div>
           )}
 

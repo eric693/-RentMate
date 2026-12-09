@@ -38,6 +38,10 @@ async function createProperty(req, res) {
             purchasePrice: purchasePrice ? Number(purchasePrice) : null,
         },
     });
+    // 限定物件的員工新增的物件，自動加入他可管理的範圍（不然建完自己看不到）
+    if (req.role === 'STAFF' && req.propertyIds?.length) {
+        await app_1.prisma.user.update({ where: { id: req.authUserId }, data: { propertyIds: { push: property.id } } });
+    }
     res.status(201).json(property);
 }
 async function updateProperty(req, res) {

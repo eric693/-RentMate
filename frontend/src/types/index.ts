@@ -5,6 +5,7 @@ export interface User {
   name: string;
   role?: 'ADMIN' | 'STAFF';
   permissions?: string[];
+  propertyIds?: string[]; // 員工可管理的物件；空 = 全部
   ownerId?: string | null;
   active?: boolean;
   lastLoginAt?: string | null;

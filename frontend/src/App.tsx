@@ -24,6 +24,8 @@ import TransferReports from './pages/TransferReports';
 import MeterReadings from './pages/MeterReadings';
 import Receipt from './pages/Receipt';
 import Invoices from './pages/Invoices';
+import DataImport from './pages/DataImport';
+import Parcels from './pages/Parcels';
 import EInvoiceProof from './pages/EInvoiceProof';
 import Listings from './pages/Listings';
 import Messages from './pages/Messages';
@@ -90,6 +92,8 @@ export default function App() {
             <Route path="finance/reconcile" element={<PermissionGate><Reconciliation /></PermissionGate>} />
             <Route path="finance/expenses" element={<PermissionGate><ExpenseRecords /></PermissionGate>} />
             <Route path="finance/tax" element={<PermissionGate><TaxReport /></PermissionGate>} />
+            <Route path="parcels" element={<PermissionGate><Parcels /></PermissionGate>} />
+            <Route path="import" element={<PermissionGate><DataImport /></PermissionGate>} />
             <Route path="invoices" element={<PermissionGate><Invoices /></PermissionGate>} />
             <Route path="contracts" element={<PermissionGate><Contracts /></PermissionGate>} />
             <Route path="listings" element={<PermissionGate><Listings /></PermissionGate>} />

@@ -8,6 +8,7 @@ exports.requireAdmin = requireAdmin;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const app_1 = require("../app");
 const permissions_1 = require("./permissions");
+const propertyScope_1 = require("./propertyScope");
 async function requireAuth(req, res, next) {
     const token = req.headers.authorization?.split(' ')[1];
     if (!token) {
@@ -28,7 +29,7 @@ async function requireAuth(req, res, next) {
     }
     const user = await app_1.prisma.user.findUnique({
         where: { id: payload.userId },
-        select: { id: true, role: true, ownerId: true, permissions: true, active: true },
+        select: { id: true, role: true, ownerId: true, permissions: true, active: true, propertyIds: true },
     });
     if (!user || !user.active) {
         res.status(401).json({ error: user ? '此帳號已停用' : 'Invalid token' });
@@ -42,6 +43,12 @@ async function requireAuth(req, res, next) {
         const module = (0, permissions_1.moduleForPath)(req.path);
         if (module && !user.permissions.includes(module)) {
             res.status(403).json({ error: '您沒有使用此功能的權限，請聯絡管理員' });
+            return;
+        }
+        // 限定物件的員工：之後的資料查詢都只看得到這些物件
+        if (user.propertyIds.length) {
+            req.propertyIds = user.propertyIds;
+            propertyScope_1.scopeStore.run({ propertyIds: user.propertyIds }, () => next());
             return;
         }
     }

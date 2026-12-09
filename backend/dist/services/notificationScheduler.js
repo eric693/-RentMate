@@ -344,7 +344,8 @@ function startScheduler() {
         try {
             const rp = await Promise.resolve().then(() => __importStar(require('./lineReports')));
             const mt = await Promise.resolve().then(() => __importStar(require('./meterService')));
-            console.log('[scheduler]', await rp.sendUnboundReminders(), await rp.sendMoveOutNotices(), await mt.sendMeterRequests());
+            const pc = await Promise.resolve().then(() => __importStar(require('../controllers/parcelController')));
+            console.log('[scheduler]', await rp.sendUnboundReminders(), await rp.sendMoveOutNotices(), await mt.sendMeterRequests(), await pc.remindWaitingParcels());
         }
         catch (e) {
             console.error('[scheduler] daily automation 失敗', e);

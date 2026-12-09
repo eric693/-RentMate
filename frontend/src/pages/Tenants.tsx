@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Plus, Search, MessageCircle, Phone, Mail, Home, CheckCircle2, History, Gauge, Users, Link2 } from 'lucide-react';
+import { X, Plus, Search, MessageCircle, Phone, Mail, Home, CheckCircle2, History, Gauge, Users, Link2, Upload } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { Tenant, Property, Contract, RentRecord } from '../types';
@@ -106,6 +106,9 @@ export default function Tenants() {
           <p className="text-xs text-gray-400 mt-0.5">共 {tenants.length} 位租客</p>
         </div>
         <div className="flex gap-2">
+          <button onClick={() => navigate('/import')} className="btn-secondary text-sm flex items-center gap-1.5">
+            <Upload className="w-4 h-4" />匯入 Excel
+          </button>
           <button onClick={() => navigate('/messages')} className="btn-secondary text-sm flex items-center gap-1.5">
             <MessageCircle className="w-4 h-4" />群發訊息
           </button>

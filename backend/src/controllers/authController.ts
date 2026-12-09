@@ -5,7 +5,7 @@ import { prisma } from '../app';
 import { AuthRequest } from '../middleware/auth';
 
 const publicUser = {
-  id: true, email: true, name: true, role: true, permissions: true, ownerId: true, createdAt: true,
+  id: true, email: true, name: true, role: true, permissions: true, propertyIds: true, ownerId: true, createdAt: true,
 } as const;
 
 /** 登入帳號統一去空白、轉小寫，避免大小寫不同被當成兩個帳號 */

@@ -23,6 +23,7 @@ exports.AUTOMATIONS = [
     { key: 'moveInGuide', group: '合約', label: '入住須知', desc: '租客綁定 LINE 時自動傳入住須知（內容在下方編輯）', to: '租客', def: true },
     { key: 'moveOut', group: '合約', label: '退租須知與預約點交', desc: '不續約的租約到期前 7 天傳退租須知，讓租客預約點交時間', to: '租客', def: true },
     { key: 'depositNotice', group: '合約', label: '押金退還通知', desc: '退押完成時通知租客退款明細', to: '租客', def: true },
+    { key: 'parcel', group: '包裹', label: '包裹到貨通知', desc: '管理室登記代收包裹時通知房客；放超過 3 天沒領會再提醒', to: '租客', def: true },
     { key: 'meter', group: '電費', label: '抄表', desc: '每月請租客拍電表回報度數，您確認後自動算電費併入下期帳單', to: '房東・租客', def: false },
 ];
 const cache = new Map();

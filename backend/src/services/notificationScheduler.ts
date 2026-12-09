@@ -334,7 +334,8 @@ export function startScheduler() {
     try {
       const rp = await import('./lineReports');
       const mt = await import('./meterService');
-      console.log('[scheduler]', await rp.sendUnboundReminders(), await rp.sendMoveOutNotices(), await mt.sendMeterRequests());
+      const pc = await import('../controllers/parcelController');
+      console.log('[scheduler]', await rp.sendUnboundReminders(), await rp.sendMoveOutNotices(), await mt.sendMeterRequests(), await pc.remindWaitingParcels());
     } catch (e) { console.error('[scheduler] daily automation 失敗', e); }
   }, { timezone: TZ });
   // 電子發票自動開立：每 15 分鐘（07:00–23:00），只處理有開自動開立的房東

@@ -13,8 +13,16 @@ const app_1 = require("../app");
 const permissions_1 = require("../middleware/permissions");
 const authController_1 = require("./authController");
 const userSelect = {
-    id: true, email: true, name: true, role: true, permissions: true, active: true, lastLoginAt: true, createdAt: true,
+    id: true, email: true, name: true, role: true, permissions: true, propertyIds: true, active: true, lastLoginAt: true, createdAt: true,
 };
+/** 只留下管理員自己的物件 id；空陣列 = 全部物件 */
+async function sanitizeProperties(ownerId, input) {
+    if (!Array.isArray(input) || !input.length)
+        return [];
+    const ids = [...new Set(input.filter((x) => typeof x === 'string'))];
+    const owned = await app_1.prisma.property.findMany({ where: { id: { in: ids }, userId: ownerId }, select: { id: true } });
+    return owned.map((p) => p.id);
+}
 async function accountTaken(account, exceptId) {
     return app_1.prisma.user.findFirst({
         where: { email: { equals: account, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
@@ -57,6 +65,7 @@ async function createUser(req, res) {
             role: 'STAFF',
             ownerId: req.authUserId,
             permissions: (0, permissions_1.sanitizePermissions)(permissions),
+            propertyIds: await sanitizeProperties(req.authUserId, req.body.propertyIds),
         },
         select: userSelect,
     });
@@ -91,6 +100,7 @@ async function updateUser(req, res) {
             email: account || undefined,
             name: name || undefined,
             permissions: permissions !== undefined ? (0, permissions_1.sanitizePermissions)(permissions) : undefined,
+            propertyIds: req.body.propertyIds !== undefined ? await sanitizeProperties(req.authUserId, req.body.propertyIds) : undefined,
             active: typeof active === 'boolean' ? active : undefined,
             password: password ? await bcryptjs_1.default.hash(String(password), 10) : undefined,
         },

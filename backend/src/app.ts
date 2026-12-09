@@ -9,8 +9,11 @@ import cors from 'cors';
 import { PrismaClient } from '@prisma/client';
 import routes from './routes/index';
 import { startScheduler } from './services/notificationScheduler';
+import { installPropertyScope } from './middleware/propertyScope';
 
 export const prisma = new PrismaClient();
+// 員工限定物件：每個查詢自動加上可管理物件的範圍（見 middleware/propertyScope）
+installPropertyScope(prisma);
 
 // 上傳目錄（維修照片等）
 export const UPLOAD_DIR = path.resolve(__dirname, '../uploads');

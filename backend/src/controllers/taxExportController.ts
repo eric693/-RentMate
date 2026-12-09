@@ -287,6 +287,19 @@ export async function exportTaxReport(req: AuthRequest, res: Response) {
   ws4['!cols'] = [16, 10, 14, 22, 12, 22].map((w) => ({ wch: w }));
   XLSX.utils.book_append_sheet(wb, ws4, '公益出租人試算');
 
+  // ── Sheet 5: 押金設算息 ───────────────────────────────────────────
+  const di = await depositInterest(userId, year);
+  const s5: any[][] = [
+    [`${year} 年度押金設算息（年利率 ${di.rate}%）`], [],
+    ['物件', '房號', '房客', '押金', '當年度租用起', '當年度租用迄', '天數', '設算息'],
+    ...di.rows.map((r) => [r.property, r.unit, r.tenant, r.deposit, r.from, r.to, r.days, r.interest]),
+    [], ['合計', '', '', '', '', '', '', di.total],
+    [], ['說明：押金 × 郵政一年期定期儲金固定利率 × 當年度租用天數 ÷ 全年天數，併入租賃收入申報（個人出租適用）。'],
+  ];
+  const ws5 = XLSX.utils.aoa_to_sheet(s5);
+  ws5['!cols'] = [16, 8, 10, 10, 12, 12, 8, 10].map((w) => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, ws5, '押金設算息');
+
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
   res.setHeader(
     'Content-Disposition',
@@ -294,4 +307,59 @@ export async function exportTaxReport(req: AuthRequest, res: Response) {
   );
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.send(buf);
+}
+
+// ── 押金設算息 ─────────────────────────────────────────────────────
+// 個人出租收押金，依財政部規定要按郵政一年期定期儲金固定利率設算利息，併入租賃收入。
+export const DEFAULT_DEPOSIT_RATE = 1.725; // 中華郵政一年期定期儲金固定利率（%）
+
+export async function depositRateOf(userId: string) {
+  const s = await prisma.automationSetting.findUnique({ where: { userId }, select: { depositRate: true } });
+  return s?.depositRate != null ? Number(s.depositRate) : DEFAULT_DEPOSIT_RATE;
+}
+
+export async function depositInterest(userId: string, year: number) {
+  const rate = await depositRateOf(userId);
+  const yStart = Date.UTC(year, 0, 1);
+  const yEnd = Date.UTC(year, 11, 31);
+  const daysInYear = (Date.UTC(year + 1, 0, 1) - yStart) / 864e5;
+  const contracts = await prisma.contract.findMany({
+    where: {
+      unit: { property: { userId } }, depositAmount: { gt: 0 },
+      startDate: { lte: new Date(yEnd) }, endDate: { gte: new Date(yStart) },
+      status: { not: 'PENDING' },
+    },
+    include: { tenant: { select: { name: true } }, unit: { include: { property: { select: { name: true } } } }, depositRefund: true },
+    orderBy: [{ unit: { property: { name: 'asc' } } }, { unit: { unitNumber: 'asc' } }, { startDate: 'asc' }],
+  });
+  const day = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const ymd = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const rows = contracts.map((c) => {
+    const from = Math.max(yStart, day(c.startDate));
+    // 提前退租、押金已退：算到退還日
+    let endT = day(c.endDate);
+    if (c.depositRefund?.refundDate) endT = Math.min(endT, day(c.depositRefund.refundDate));
+    const to = Math.min(yEnd, endT);
+    const days = Math.max(0, Math.round((to - from) / 864e5) + 1);
+    const deposit = Number(c.depositAmount);
+    return {
+      contractId: c.id, property: c.unit.property.name, unit: c.unit.unitNumber, tenant: c.tenant.name,
+      deposit, from: ymd(from), to: ymd(to), days, interest: Math.round((deposit * rate) / 100 * days / daysInYear),
+    };
+  }).filter((r) => r.days > 0);
+  return { year, rate, defaultRate: DEFAULT_DEPOSIT_RATE, rows, total: rows.reduce((s, r) => s + r.interest, 0), deposits: rows.reduce((s, r) => s + r.deposit, 0) };
+}
+
+export async function getDepositInterest(req: AuthRequest, res: Response) {
+  const year = Number(req.query.year) || new Date().getFullYear() - 1;
+  if (year < 2000 || year > 2100) { res.status(400).json({ error: '年度不正確' }); return; }
+  res.json(await depositInterest(req.userId!, year));
+}
+
+export async function setDepositRate(req: AuthRequest, res: Response) {
+  const raw = req.body?.rate;
+  const rate = raw === null || raw === '' ? null : Number(raw);
+  if (rate !== null && !(rate >= 0 && rate <= 100)) { res.status(400).json({ error: '押金設算息年利率請填 0 到 100 之間的數字，例如 1.725' }); return; }
+  await prisma.automationSetting.upsert({ where: { userId: req.userId! }, create: { userId: req.userId!, depositRate: rate }, update: { depositRate: rate } });
+  res.json({ rate: await depositRateOf(req.userId!) });
 }

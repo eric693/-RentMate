@@ -4,6 +4,7 @@ import { User } from '../types';
 const ROUTE_MODULES: [RegExp, string][] = [
   [/^\/$/, 'dashboard'],
   [/^\/properties/, 'properties'],
+  [/^\/import/, 'properties'],
   [/^\/tenants/, 'tenants'],
   [/^\/messages/, 'tenants'],
   [/^\/calendar/, 'dashboard'],
@@ -11,6 +12,7 @@ const ROUTE_MODULES: [RegExp, string][] = [
   [/^\/finance/, 'finance'],
   [/^\/invoices/, 'invoices'],
   [/^\/maintenance/, 'maintenance'],
+  [/^\/parcels/, 'parcels'],
   [/^\/listings/, 'listings'],
   [/^\/roi/, 'roi'],
   [/^\/market/, 'market'],
@@ -38,6 +40,6 @@ export function canRoute(user: User | null, path: string) {
 
 /** 員工登入後第一個可以進的頁面 */
 export function firstAllowedRoute(user: User | null) {
-  const order = ['/', '/finance/bell', '/invoices', '/properties', '/tenants', '/contracts', '/maintenance', '/listings', '/roi', '/market', '/settings'];
+  const order = ['/', '/finance/bell', '/invoices', '/properties', '/tenants', '/contracts', '/maintenance', '/parcels', '/listings', '/roi', '/market', '/settings'];
   return order.find((p) => canRoute(user, p)) ?? '/accounts';
 }

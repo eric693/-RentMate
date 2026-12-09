@@ -2,6 +2,8 @@ import { getAutomationSettings, saveAutomationSettings, previewReport, listMeter
 import { getReceipt } from '../services/receiptService';
 import { Router } from 'express';
 import * as einv from '../controllers/einvoiceController';
+import * as parcel from '../controllers/parcelController';
+import { importFields, parseImport, previewImport as previewDataImport, runImport as runDataImport, importTemplate } from '../controllers/importController';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { listModules, listUsers, createUser, updateUser, deleteUser } from '../controllers/userController';
 import { requireTenant } from '../middleware/tenantAuth';
@@ -49,7 +51,7 @@ import {
 } from '../controllers/paymentController';
 import { checkCompliance } from '../controllers/contractController';
 import { analyzeMaintenanceRequest } from '../controllers/maintenanceController';
-import { taxPrecheck } from '../controllers/taxExportController';
+import { taxPrecheck, getDepositInterest, setDepositRate } from '../controllers/taxExportController';
 import { assistantChat, getFinancialInsights, draftClauses } from '../controllers/aiController';
 import {
   getHandovers, createHandover, updateHandover, sendHandoverForConfirmation,
@@ -216,6 +218,8 @@ router.get('/finance-overview', requireAuth, getFinanceOverview);
 router.get('/roi', requireAuth, getROIAnalysis);
 router.get('/tax-export', requireAuth, exportTaxReport);
 router.get('/tax-export/precheck', requireAuth, taxPrecheck);
+router.get('/tax-export/deposit-interest', requireAuth, getDepositInterest);
+router.put('/tax-export/deposit-rate', requireAuth, setDepositRate);
 
 // Utility bills（水電費分攤）
 router.get('/utility-bills', requireAuth, getUtilityBills);
@@ -316,6 +320,23 @@ router.post('/meter-readings/:id/confirm', requireAuth, confirmMeterReading);
 router.post('/meter-readings/:id/reject', requireAuth, rejectMeterReading);
 router.get('/receipts/:id', getReceipt); // 公開：憑簽章
 router.get('/einvoice-proof/:id', einv.publicProof); // 公開：憑簽章
+
+// 包裹代收
+router.get('/parcels', requireAuth, parcel.listParcels);
+router.post('/parcels', requireAuth, parcel.createParcel);
+router.put('/parcels/:id', requireAuth, parcel.updateParcel);
+router.post('/parcels/:id/pickup', requireAuth, parcel.pickupParcel);
+router.post('/parcels/:id/return', requireAuth, parcel.returnParcel);
+router.post('/parcels/:id/undo', requireAuth, parcel.undoParcel);
+router.post('/parcels/:id/notify', requireAuth, parcel.notifyParcel);
+router.delete('/parcels/:id', requireAuth, parcel.deleteParcel);
+
+// Excel 匯入（租約名冊、收款紀錄）
+router.get('/import/fields', requireAuth, importFields);
+router.get('/import/template', requireAuth, importTemplate);
+router.post('/import/parse', requireAuth, parseImport);
+router.post('/import/preview', requireAuth, previewDataImport);
+router.post('/import/run', requireAuth, runDataImport);
 
 // 電子發票（平台金鑰只有管理員能改）
 router.get('/einvoice-config', requireAuth, einv.getConfig);

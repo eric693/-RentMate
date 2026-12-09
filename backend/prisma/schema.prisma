@@ -20,6 +20,7 @@ model User {
   role        UserRole  @default(ADMIN)
   ownerId     String? // STAFF：所屬管理員 id；ADMIN：null
   permissions String[]  @default([]) // STAFF 可進入的模組鍵；ADMIN 不受限
+  propertyIds String[]  @default([]) // STAFF 可管理的物件；空 = 全部物件
   active      Boolean   @default(true) // 停用後無法登入
   lastLoginAt DateTime?
   bankInfo    String? // 收款帳戶（顯示在租客付款連結頁），例：台新 812 / 帳號 / 戶名
@@ -87,6 +88,7 @@ model Unit {
   utilityAllocations  UtilityAllocation[]
   prepaidRecords      PrepaidRecord[]
   meterReadings       MeterReading[]
+  parcels             Parcel[]
 }
 
 enum UnitStatus {
@@ -707,6 +709,7 @@ model AutomationSetting {
   meterDay     Int      @default(25) // 抄表：每月幾號請租客回報
   moveInGuide  Json     @default("[]") // 入住須知 [{ title, body }]
   moveOutGuide Json     @default("[]") // 退租須知 [{ title, body }]
+  depositRate  Decimal? @db.Decimal(6, 3) // 押金設算息年利率（%），空 = 預設郵政一年期定存利率
   updatedAt    DateTime @updatedAt
 }
 
@@ -823,4 +826,30 @@ model EInvoiceAllowance {
   createdAt   DateTime  @default(now())
 
   invoice EInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+// ── 包裹代收 ────────────────────────────────────────────
+model Parcel {
+  id          String    @id @default(cuid())
+  userId      String // 房東（擁有者）
+  unitId      String?
+  tenantId    String?
+  recipient   String // 收件人（可能不是登記的房客）
+  kind        String    @default("PACKAGE") // PACKAGE | REGISTERED（掛號）| COLD（冷藏）| MAIL | OTHER
+  carrier     String? // 黑貓、新竹、郵局、蝦皮…
+  trackingNo  String?
+  note        String?
+  status      String    @default("WAITING") // WAITING | PICKED_UP | RETURNED
+  receivedAt  DateTime  @default(now())
+  notifiedAt  DateTime? // 已通知房客
+  remindedAt  DateTime? // 久未領取提醒
+  pickedUpAt  DateTime?
+  pickedUpBy  String?
+  returnedAt  DateTime?
+  handledById String? // 登記的帳號
+  createdAt   DateTime  @default(now())
+
+  unit Unit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
 }

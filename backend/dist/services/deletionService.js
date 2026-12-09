@@ -110,6 +110,7 @@ async function wipeUserData(userId) {
         await tx.payment.deleteMany({ where: { userId } }); // 匯入對帳單但沒對到合約的入帳
         await tx.calendarEvent.deleteMany({ where: { userId } });
         await tx.meterReading.deleteMany({ where: { userId } });
+        await tx.parcel.deleteMany({ where: { userId } });
         // 測試／失敗的發票一併清掉；正式與紙本發票是稅務憑證，保留紀錄
         await tx.eInvoice.deleteMany({ where: { userId, OR: [{ mode: 'TEST' }, { status: { in: ['FAILED', 'PENDING'] } }] } });
     }, { timeout: 120000 });

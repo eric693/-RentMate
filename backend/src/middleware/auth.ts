@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../app';
 import { moduleForPath } from './permissions';
+import { scopeStore } from './propertyScope';
 
 export interface AuthRequest extends Request {
   /** 資料擁有者 id（員工 = 所屬管理員；管理員 = 自己）。所有資料查詢都以此為範圍。 */
@@ -10,6 +11,8 @@ export interface AuthRequest extends Request {
   authUserId?: string;
   role?: 'ADMIN' | 'STAFF';
   permissions?: string[];
+  /** 員工可管理的物件；空陣列 = 全部 */
+  propertyIds?: string[];
 }
 
 export async function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
@@ -32,7 +35,7 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
 
   const user = await prisma.user.findUnique({
     where: { id: payload.userId },
-    select: { id: true, role: true, ownerId: true, permissions: true, active: true },
+    select: { id: true, role: true, ownerId: true, permissions: true, active: true, propertyIds: true },
   });
   if (!user || !user.active) {
     res.status(401).json({ error: user ? '此帳號已停用' : 'Invalid token' });
@@ -48,6 +51,12 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
     const module = moduleForPath(req.path);
     if (module && !user.permissions.includes(module)) {
       res.status(403).json({ error: '您沒有使用此功能的權限，請聯絡管理員' });
+      return;
+    }
+    // 限定物件的員工：之後的資料查詢都只看得到這些物件
+    if (user.propertyIds.length) {
+      req.propertyIds = user.propertyIds;
+      scopeStore.run({ propertyIds: user.propertyIds }, () => next());
       return;
     }
   }

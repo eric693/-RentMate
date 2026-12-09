@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, X, ShieldCheck, UserCog, KeyRound, Database } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, ShieldCheck, UserCog, KeyRound, Database, Building2 } from 'lucide-react';
 import api from '../api/client';
 import HowTo from '../components/HowTo';
 import SearchBox, { matches } from '../components/SearchBox';
@@ -126,6 +126,9 @@ export default function Accounts() {
                             <span key={k} className="text-xs bg-brand/5 text-brand px-2 py-0.5 rounded-full">{moduleLabel(k)}</span>
                           ))
                         )}
+                      </div>
+                      <div className="text-xs text-gray-500 mt-1 flex items-center gap-1">
+                        <Building2 className="w-3 h-3" />{(u.propertyIds ?? []).length ? `限定 ${(u.propertyIds ?? []).length} 個物件` : '全部物件'}
                       </div>
                       <div className="text-xs text-gray-400 mt-1">
                         最後登入：{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('zh-TW') : '尚未登入'}
@@ -268,7 +271,11 @@ function StaffForm({ user, modules, onClose, onSaved }: {
     email: user?.email ?? '',
     password: '',
     permissions: user?.permissions ?? ['dashboard', 'finance'],
+    propertyIds: user?.propertyIds ?? [],
   });
+  const [props, setProps] = useState<{ id: string; name: string }[]>([]);
+  const [scoped, setScoped] = useState((user?.propertyIds ?? []).length > 0);
+  useEffect(() => { api.get('/properties').then((r) => setProps(r.data.map((p: { id: string; name: string }) => ({ id: p.id, name: p.name })))).catch(() => {}); }, []);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -282,13 +289,15 @@ function StaffForm({ user, modules, onClose, onSaved }: {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    if (scoped && !form.propertyIds.length) { setError('至少勾選一個物件，或改成「全部物件」'); return; }
     setSaving(true);
+    const body = { ...form, propertyIds: scoped ? form.propertyIds : [] };
     try {
       if (user) {
-        await api.put(`/users/${user.id}`, { ...form, password: form.password || undefined });
+        await api.put(`/users/${user.id}`, { ...body, password: form.password || undefined });
         onSaved('已更新帳號');
       } else {
-        await api.post('/users', form);
+        await api.post('/users', body);
         onSaved(`已建立帳號「${form.email}」`);
       }
     } catch (err) {
@@ -339,6 +348,27 @@ function StaffForm({ user, modules, onClose, onSaved }: {
                 </label>
               ))}
             </div>
+          </div>
+          <div>
+            <div className="text-xs text-gray-500 mb-1.5 flex items-center gap-1"><Building2 className="w-3.5 h-3.5 text-brand" />可管理的物件</div>
+            <div className="flex gap-1 mb-1.5">
+              <button type="button" onClick={() => setScoped(false)} className={`flex-1 text-sm py-1.5 rounded-lg ${!scoped ? 'bg-brand text-white' : 'bg-gray-50 text-gray-500'}`}>全部物件</button>
+              <button type="button" onClick={() => setScoped(true)} className={`flex-1 text-sm py-1.5 rounded-lg ${scoped ? 'bg-brand text-white' : 'bg-gray-50 text-gray-500'}`}>指定物件</button>
+            </div>
+            {scoped && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {props.map((p) => (
+                    <label key={p.id} className="flex items-center gap-2 text-sm text-gray-700 bg-warm rounded-lg px-3 py-2 cursor-pointer">
+                      <input type="checkbox" className="accent-brand" checked={form.propertyIds.includes(p.id)}
+                        onChange={() => setForm({ ...form, propertyIds: form.propertyIds.includes(p.id) ? form.propertyIds.filter((x) => x !== p.id) : [...form.propertyIds, p.id] })} />
+                      {p.name}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-gray-400 mt-1.5">員工只看得到這些物件的房間、房客、合約、帳單、報修與包裹；沒勾的物件完全看不到。員工自己新增的物件會自動加入。</p>
+              </>
+            )}
           </div>
           {error && <div className="text-xs text-red-500">{error}</div>}
         </div>

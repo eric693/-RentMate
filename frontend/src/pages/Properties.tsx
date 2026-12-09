@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Plus, Building2, Home, TrendingUp, Users } from 'lucide-react';
+import { X, Plus, Building2, Home, TrendingUp, Users, Upload } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { Property, Unit, Tenant, Contract } from '../types';
@@ -69,9 +69,14 @@ export default function Properties() {
           <h1 className="text-xl font-bold text-gray-800">房務管理</h1>
           <p className="text-xs text-gray-400 mt-0.5">管理物業與房間資訊</p>
         </div>
-        <button onClick={() => setShowAddProperty(true)} className="btn-primary text-sm flex items-center gap-1.5">
-          <Plus className="w-4 h-4" />新增物業
-        </button>
+        <div className="flex gap-2">
+          <button onClick={() => navigate('/import')} className="btn-secondary text-sm flex items-center gap-1.5">
+            <Upload className="w-4 h-4" />匯入 Excel
+          </button>
+          <button onClick={() => setShowAddProperty(true)} className="btn-primary text-sm flex items-center gap-1.5">
+            <Plus className="w-4 h-4" />新增物業
+          </button>
+        </div>
       </div>
 
       <HowTo module="properties" />

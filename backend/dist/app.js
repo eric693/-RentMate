@@ -15,7 +15,10 @@ const cors_1 = __importDefault(require("cors"));
 const client_2 = require("@prisma/client");
 const index_1 = __importDefault(require("./routes/index"));
 const notificationScheduler_1 = require("./services/notificationScheduler");
+const propertyScope_1 = require("./middleware/propertyScope");
 exports.prisma = new client_2.PrismaClient();
+// 員工限定物件：每個查詢自動加上可管理物件的範圍（見 middleware/propertyScope）
+(0, propertyScope_1.installPropertyScope)(exports.prisma);
 // 上傳目錄（維修照片等）
 exports.UPLOAD_DIR = path_1.default.resolve(__dirname, '../uploads');
 fs_1.default.mkdirSync(path_1.default.join(exports.UPLOAD_DIR, 'maintenance'), { recursive: true });

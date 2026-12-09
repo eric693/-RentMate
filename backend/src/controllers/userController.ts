@@ -7,8 +7,16 @@ import { MODULES, sanitizePermissions } from '../middleware/permissions';
 import { normalizeAccount } from './authController';
 
 const userSelect = {
-  id: true, email: true, name: true, role: true, permissions: true, active: true, lastLoginAt: true, createdAt: true,
+  id: true, email: true, name: true, role: true, permissions: true, propertyIds: true, active: true, lastLoginAt: true, createdAt: true,
 } as const;
+
+/** 只留下管理員自己的物件 id；空陣列 = 全部物件 */
+async function sanitizeProperties(ownerId: string, input: unknown) {
+  if (!Array.isArray(input) || !input.length) return [];
+  const ids = [...new Set(input.filter((x): x is string => typeof x === 'string'))];
+  const owned = await prisma.property.findMany({ where: { id: { in: ids }, userId: ownerId }, select: { id: true } });
+  return owned.map((p) => p.id);
+}
 
 async function accountTaken(account: string, exceptId?: string) {
   return prisma.user.findFirst({
@@ -47,6 +55,7 @@ export async function createUser(req: AuthRequest, res: Response) {
       role: 'STAFF',
       ownerId: req.authUserId!,
       permissions: sanitizePermissions(permissions),
+      propertyIds: await sanitizeProperties(req.authUserId!, req.body.propertyIds),
     },
     select: userSelect,
   });
@@ -72,6 +81,7 @@ export async function updateUser(req: AuthRequest, res: Response) {
       email: account || undefined,
       name: name || undefined,
       permissions: permissions !== undefined ? sanitizePermissions(permissions) : undefined,
+      propertyIds: req.body.propertyIds !== undefined ? await sanitizeProperties(req.authUserId!, req.body.propertyIds) : undefined,
       active: typeof active === 'boolean' ? active : undefined,
       password: password ? await bcrypt.hash(String(password), 10) : undefined,
     },
