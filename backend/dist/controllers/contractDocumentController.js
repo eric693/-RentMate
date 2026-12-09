@@ -13,6 +13,7 @@ exports.deleteTemplate = deleteTemplate;
 exports.previewDocument = previewDocument;
 exports.getDocumentByToken = getDocumentByToken;
 const crypto_1 = __importDefault(require("crypto"));
+const rentService_1 = require("../services/rentService");
 const app_1 = require("../app");
 const lineService_1 = require("../services/lineService");
 const lineFlex_1 = require("../services/lineFlex");
@@ -100,7 +101,7 @@ async function sendContractDocument(req, res) {
     const unitNum = contract.unit.unitNumber;
     const text = contract.signedAt
         ? `📄 租約書\n\n${contract.tenant.name} 您好，\n以下是 ${propName} ${unitNum} 的租賃契約內容，供您留存查閱。\n\n${link}`
-        : `📄 租約書與簽署邀請\n\n${contract.tenant.name} 您好，\n房東已備妥 ${propName} ${unitNum} 的租賃契約。\n\n📋 租期：${contract.startDate.toLocaleDateString('zh-TW')} ～ ${contract.endDate.toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊連結詳閱條款並完成電子簽署：\n${link}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
+        : `📄 租約書與簽署邀請\n\n${contract.tenant.name} 您好，\n房東已備妥 ${propName} ${unitNum} 的租賃契約。\n\n📋 租期：${contract.startDate.toLocaleDateString('zh-TW')} ～ ${(0, rentService_1.isOpenEnd)(contract.endDate) ? '不定期' : contract.endDate.toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊連結詳閱條款並完成電子簽署：\n${link}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
     const sent = await (0, lineService_1.sendTenantMessages)(contract.tenant.id, [(0, lineFlex_1.signInviteFlex)({
             tenantName: contract.tenant.name, room: `${propName} ${unitNum}`, address: contract.unit.property.address,
             start: contract.startDate, end: contract.endDate, rent: Number(contract.monthlyRent), deposit: Number(contract.depositAmount),

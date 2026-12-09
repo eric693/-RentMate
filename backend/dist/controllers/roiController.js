@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getROIAnalysis = getROIAnalysis;
+const rentService_1 = require("../services/rentService");
 const app_1 = require("../app");
 async function getROIAnalysis(req, res) {
     const userId = req.userId;
@@ -57,12 +58,14 @@ async function getROIAnalysis(req, res) {
             totalVacancyCost += unitVacancyDays * dailyRent;
             for (const contract of unit.contracts) {
                 for (const record of contract.rentRecords) {
-                    totalExpected += Number(record.amount);
+                    // 代收代付（房東代收、實報實銷的費用）不算收入
+                    const pass = (0, rentService_1.passThroughOf)(record);
+                    totalExpected += Number(record.amount) - pass.billed;
                     if (record.status === 'PAID') {
-                        totalCollected += record.paidAmount ? Number(record.paidAmount) : Number(record.amount);
+                        totalCollected += (record.paidAmount ? Number(record.paidAmount) : Number(record.amount)) - pass.collected;
                     }
                     else if (record.status === 'PARTIAL' && record.paidAmount) {
-                        totalCollected += Number(record.paidAmount);
+                        totalCollected += Number(record.paidAmount) - pass.collected;
                     }
                 }
             }

@@ -14,6 +14,7 @@ exports.signInviteFlex = signInviteFlex;
 exports.welcomeFlex = welcomeFlex;
 exports.helpFlex = helpFlex;
 exports.receiptFlex = receiptFlex;
+const rentService_1 = require("./rentService");
 exports.BRAND = '#3F6B4E'; // 系統主色（深綠）
 const INK = '#1F2937';
 const INK2 = '#6B7280';
@@ -211,7 +212,7 @@ function signInviteFlex(o) {
         (0, exports.sep)(),
         row('物件', o.room),
         ...(o.address ? [row('地址', o.address)] : []),
-        row('租期', `${ymd(o.start)}～${ymd(o.end)}`),
+        row('租期', (0, rentService_1.isOpenEnd)(o.end) ? `${ymd(o.start)} 起（不定期）` : `${ymd(o.start)}～${ymd(o.end)}`),
         row('月租金', NT(o.rent), { bold: true }),
         ...(o.deposit ? [row('押金', NT(o.deposit))] : []),
     ];

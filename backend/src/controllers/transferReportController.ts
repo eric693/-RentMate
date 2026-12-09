@@ -340,6 +340,8 @@ export async function applyTransferReport(
   const remaining = Number(record.amount) - totalPaid;
   const { sendRentReceipt } = await import('../services/receiptService');
   const lineSent = await sendRentReceipt(record.id, amount, report.transferDate);
+  const { settleOverpayment } = await import('../services/rentService');
+  await settleOverpayment(record.id).catch((e) => console.error('[credit] settle', e));
   return { ok: true, rentStatus: fullyPaid ? 'PAID' : 'PARTIAL', lineSent, rentRecordId: record.id };
 }
 

@@ -357,6 +357,8 @@ async function applyTransferReport(reportId, userId, opts = {}) {
     const remaining = Number(record.amount) - totalPaid;
     const { sendRentReceipt } = await Promise.resolve().then(() => __importStar(require('../services/receiptService')));
     const lineSent = await sendRentReceipt(record.id, amount, report.transferDate);
+    const { settleOverpayment } = await Promise.resolve().then(() => __importStar(require('../services/rentService')));
+    await settleOverpayment(record.id).catch((e) => console.error('[credit] settle', e));
     return { ok: true, rentStatus: fullyPaid ? 'PAID' : 'PARTIAL', lineSent, rentRecordId: record.id };
 }
 // ── 管理員：確認入帳 → 寫入租金單 + LINE 通知租客 ────────────────

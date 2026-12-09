@@ -29,7 +29,7 @@ import { register, login, me, updateMe } from '../controllers/authController';
 import { getDashboard } from '../controllers/dashboardController';
 import { getCharts } from '../controllers/chartsController';
 import { getProperties, createProperty, updateProperty, deleteProperty } from '../controllers/propertyController';
-import { getUnits, createUnit, updateUnit, deleteUnit } from '../controllers/unitController';
+import { getUnits, createUnit, updateUnit, deleteUnit, batchCreateUnits, batchUpdateUnits, applyUnitSettings, uploadEquipmentPhoto } from '../controllers/unitController';
 import { getTenants, createTenant, updateTenant, deleteTenant, generateTenantBindingCode } from '../controllers/tenantController';
 import { getContracts, createContract, updateContract, generateSignInvite, getContractByToken, signContractByToken, getSigning, renewContractApi, declineRenewalApi } from '../controllers/contractController';
 import { getDepositRefund, upsertDepositRefund, confirmRefund, notifyTenantRefund } from '../controllers/depositRefundController';
@@ -43,6 +43,7 @@ import { webhook, webhookFor, getLineSettings, saveLineSettings, testLineSetting
 import { getCalendarEvents } from '../controllers/calendarController';
 import { listSchedule, createEvent, updateEvent, deleteEvent } from '../controllers/scheduleController';
 import { getCollectionWorkbench, getFinanceOverview } from '../controllers/collectionWorkbenchController';
+import { terminateContract, toOpenEnded, bulkOpenEnded, getCredit, changeCredit, backfillPaid, addContractNote, deleteContractNote } from '../controllers/leaseController';
 import { getROIAnalysis } from '../controllers/roiController';
 import { exportTaxReport } from '../controllers/taxExportController';
 import {
@@ -109,6 +110,10 @@ router.delete('/properties/:id', requireAuth, deleteProperty);
 router.get('/properties/:propertyId/units', requireAuth, getUnits);
 router.post('/properties/:propertyId/units', requireAuth, createUnit);
 router.put('/units/:id', requireAuth, updateUnit);
+router.post('/properties/:propertyId/units/batch', requireAuth, batchCreateUnits);
+router.put('/properties/:propertyId/units/batch', requireAuth, batchUpdateUnits);
+router.post('/units/:id/apply', requireAuth, applyUnitSettings);
+router.post('/units/:id/equipment-photo', requireAuth, uploadEquipmentPhoto);
 router.delete('/units/:id', requireAuth, deleteUnit);
 
 // Tenants
@@ -150,6 +155,14 @@ router.delete('/contracts/:id', requireAuth, deleteContract);
 router.post('/contracts/:id/sign-invite', requireAuth, generateSignInvite);
 router.get('/contracts/:id/signing', requireAuth, getSigning);
 router.post('/contracts/:id/renew', requireAuth, renewContractApi);
+router.post('/contracts/:id/terminate', requireAuth, terminateContract);
+router.post('/contracts/:id/open-ended', requireAuth, toOpenEnded);
+router.post('/contracts-open-ended', requireAuth, bulkOpenEnded);
+router.get('/contracts/:id/credit', requireAuth, getCredit);
+router.post('/contracts/:id/credit', requireAuth, changeCredit);
+router.post('/contracts/:id/notes', requireAuth, addContractNote);
+router.delete('/contracts/:id/notes/:noteId', requireAuth, deleteContractNote);
+router.post('/rent-records/backfill', requireAuth, backfillPaid);
 router.post('/contracts/:id/decline-renewal', requireAuth, declineRenewalApi);
 router.post('/contracts/:id/compliance-check', requireAuth, checkCompliance);
 

@@ -1,3 +1,4 @@
+import { passThroughOf } from '../services/rentService';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
@@ -62,11 +63,13 @@ export async function getROIAnalysis(req: AuthRequest, res: Response) {
 
       for (const contract of unit.contracts) {
         for (const record of contract.rentRecords) {
-          totalExpected += Number(record.amount);
+          // 代收代付（房東代收、實報實銷的費用）不算收入
+          const pass = passThroughOf(record);
+          totalExpected += Number(record.amount) - pass.billed;
           if (record.status === 'PAID') {
-            totalCollected += record.paidAmount ? Number(record.paidAmount) : Number(record.amount);
+            totalCollected += (record.paidAmount ? Number(record.paidAmount) : Number(record.amount)) - pass.collected;
           } else if (record.status === 'PARTIAL' && record.paidAmount) {
-            totalCollected += Number(record.paidAmount);
+            totalCollected += Number(record.paidAmount) - pass.collected;
           }
         }
       }

@@ -67,7 +67,13 @@ export async function confirmPayment(req: AuthRequest, res: Response) {
     const { sendRentReceipt } = await import('../services/receiptService');
     await sendRentReceipt(id, paid - Number(record.paidAmount ?? 0), updated.paidDate ?? new Date()).catch(() => false);
   }
-  res.json(updated);
+  // 收超過應收：多的轉預繳餘額（toCredit=false 時照舊記在這張帳單上）
+  let credited = 0;
+  if (req.body.toCredit !== false) {
+    const { settleOverpayment } = await import('../services/rentService');
+    credited = await settleOverpayment(id);
+  }
+  res.json({ ...updated, credited });
 }
 
 export async function markOverdue(req: AuthRequest, res: Response) {

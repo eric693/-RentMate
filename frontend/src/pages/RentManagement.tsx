@@ -5,6 +5,8 @@ import { RentRecord } from '../types';
 import HowTo from '../components/HowTo';
 import SearchBox, { matches } from '../components/SearchBox';
 import RentRecordForm, { ContractOption, RentRecordLike } from '../components/RentRecordForm';
+import { BackfillModal } from '../components/LeaseModals';
+import { PAY_METHOD, money, periodLabel } from '../lib/lease';
 
 export default function RentManagement() {
   const now = new Date();
@@ -19,6 +21,7 @@ export default function RentManagement() {
   const [search, setSearch] = useState('');
   const [form, setForm] = useState<{ record?: RentRecordLike } | null>(null);
   const [contractOptions, setContractOptions] = useState<ContractOption[]>([]);
+  const [backfill, setBackfill] = useState(false);
 
   useEffect(() => { fetchData(); }, [year, month]);
 
@@ -34,9 +37,10 @@ export default function RentManagement() {
     setLoading(false);
   }
 
-  async function handleConfirmPayment(recordId: string, paidAmount: number) {
-    await api.put(`/rent-records/${recordId}/confirm`, { paidAmount, paidDate: new Date().toISOString() });
+  async function handleConfirmPayment(recordId: string, paidAmount: number, toCredit: boolean) {
+    const r = await api.put(`/rent-records/${recordId}/confirm`, { paidAmount, paidDate: new Date().toISOString(), toCredit });
     setConfirmModal(null);
+    if (r.data.credited > 0) showToast(`多收的 ${money(r.data.credited)} 已轉預繳餘額，會自動抵下一期`);
     fetchData();
   }
 
@@ -97,6 +101,9 @@ export default function RentManagement() {
         <div className="flex items-center gap-2 flex-wrap justify-end">
           <button onClick={openCreate} className="flex items-center gap-1.5 text-xs bg-brand text-white rounded-lg px-3 py-1.5 hover:bg-brand-dark">
             <Plus className="w-3.5 h-3.5" />新增租金單
+          </button>
+          <button onClick={() => setBackfill(true)} className="text-xs border border-gray-200 rounded-lg px-3 py-1.5 text-gray-600 hover:bg-gray-50" title="接手前已收過的租金一次記成已收">
+            批次補登已繳
           </button>
           <button
             onClick={handleMarkOverdue}
@@ -170,8 +177,15 @@ export default function RentManagement() {
               {filtered.map((r) => (
                 <tr key={r.id} className="border-b border-gray-50 hover:bg-warm/50">
                   <td className="px-4 py-3 font-medium text-gray-800">{r.contract?.tenant?.name}</td>
-                  <td className="px-4 py-3 text-gray-500">{r.contract?.unit?.unitNumber}</td>
-                  <td className="px-4 py-3 text-right font-semibold text-gray-700">NT${Number(r.amount).toLocaleString()}</td>
+                  <td className="px-4 py-3 text-gray-500">
+                    {r.contract?.unit?.unitNumber}
+                    {(r.months ?? 1) > 1 && <div className="text-xs text-blue-500">{periodLabel(r)}・{r.months} 個月</div>}
+                  </td>
+                  <td className="px-4 py-3 text-right font-semibold text-gray-700" title={r.items?.length ? r.items.map((i) => `${i.name} ${money(i.amount)}${i.kind === 'PASS' ? '（代收）' : ''}`).join('\n') : undefined}>
+                    NT${Number(r.amount).toLocaleString()}
+                    {r.items && r.items.length > 1 && <div className="text-xs font-normal text-gray-400">含 {r.items.filter((i) => i.kind !== 'RENT').map((i) => i.name).join('、')}</div>}
+                    {r.status === 'PARTIAL' && <div className="text-xs font-normal text-orange-500">已收 {money(r.paidAmount)}</div>}
+                  </td>
                   <td className="px-4 py-3 text-gray-500">{new Date(r.dueDate).toLocaleDateString('zh-TW')}</td>
                   <td className="px-4 py-3">
                     <span className={statusClass(r.status)}>{statusLabel(r.status)}</span>
@@ -182,11 +196,11 @@ export default function RentManagement() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {(r.status === 'PENDING' || r.status === 'OVERDUE') && (
-                      <button onClick={() => setConfirmModal(r)} className="btn-primary text-xs px-3 py-1.5">確認收款</button>
+                    {(r.status === 'PENDING' || r.status === 'OVERDUE' || r.status === 'PARTIAL') && (
+                      <button onClick={() => setConfirmModal(r)} className="btn-primary text-xs px-3 py-1.5">{r.status === 'PARTIAL' ? '補收' : '確認收款'}</button>
                     )}
                     {r.status === 'PAID' && r.paidDate && (
-                      <span className="text-xs text-gray-400">{new Date(r.paidDate).toLocaleDateString('zh-TW')}</span>
+                      <span className="text-xs text-gray-400">{new Date(r.paidDate).toLocaleDateString('zh-TW')}{r.paymentMethod && PAY_METHOD[r.paymentMethod] ? `・${PAY_METHOD[r.paymentMethod]}` : ''}</span>
                     )}
                   </td>
                   <td className="pr-3 py-3 whitespace-nowrap text-right">
@@ -213,6 +227,8 @@ export default function RentManagement() {
         />
       )}
 
+      {backfill && <BackfillModal onClose={() => setBackfill(false)} onDone={(m) => { setBackfill(false); showToast(m); fetchData(); }} />}
+
       {confirmModal && (
         <ConfirmPaymentModal
           record={confirmModal}
@@ -227,21 +243,34 @@ export default function RentManagement() {
 function ConfirmPaymentModal({ record, onClose, onConfirm }: {
   record: RentRecord;
   onClose: () => void;
-  onConfirm: (id: string, amount: number) => void;
+  onConfirm: (id: string, amount: number, toCredit: boolean) => void;
 }) {
-  const [amount, setAmount] = useState(String(record.amount));
+  const due = Number(record.amount);
+  const already = Number(record.paidAmount ?? 0);
+  // 輸入的是「這次收到多少」，送出時換算成累計已收
+  const [amount, setAmount] = useState(String(Math.max(0, due - already)));
+  const [toCredit, setToCredit] = useState(true);
+  const total = already + (Number(amount) || 0);
+  const over = total - due;
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-2xl p-5 w-full max-w-sm shadow-xl">
         <h3 className="font-bold text-lg mb-1">確認收款</h3>
-        <p className="text-sm text-gray-500 mb-4">{record.contract?.tenant?.name} — {record.contract?.unit?.unitNumber}</p>
-        <div className="mb-4">
-          <label className="block text-sm font-medium text-gray-700 mb-1">收款金額</label>
+        <p className="text-sm text-gray-500 mb-4">{record.contract?.tenant?.name} — {record.contract?.unit?.unitNumber}・{periodLabel(record)}・應收 {money(due)}{already > 0 ? `・已收 ${money(already)}` : ''}</p>
+        <div className="mb-3">
+          <label className="block text-sm font-medium text-gray-700 mb-1">這次收到</label>
           <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="input" />
         </div>
+        {over > 0 && (
+          <label className="flex items-start gap-2 text-sm text-gray-600 mb-3">
+            <input type="checkbox" className="mt-1" checked={toCredit} onChange={(e) => setToCredit(e.target.checked)} />
+            <span>多收的 {money(over)} 記成預繳餘額，自動抵下一期帳單</span>
+          </label>
+        )}
+        {total > 0 && total < due && <p className="text-xs text-orange-500 mb-3">還差 {money(due - total)}，會記成部分繳納</p>}
         <div className="flex gap-2">
           <button onClick={onClose} className="btn-secondary flex-1">取消</button>
-          <button onClick={() => onConfirm(record.id, Number(amount))} className="btn-primary flex-1">確認入帳</button>
+          <button onClick={() => onConfirm(record.id, total, toCredit)} className="btn-primary flex-1">確認入帳</button>
         </div>
       </div>
     </div>

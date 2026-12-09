@@ -5,6 +5,7 @@ import { card, flex, row, txt, pbButton, uriButton } from './lineFlex';
 import { getSession, setSession, clearSession, landlordOf } from './lineAutomation';
 import { getAutomation, isOn } from './automation';
 import { rentDueDate } from '../utils/dates';
+import { billFor, periodContaining } from './rentService';
 
 // 抄表自動化
 // 每月（房東設定的日期）請租客在 LINE 拍電表、回報度數 → 房東在 LINE 或後台確認
@@ -18,6 +19,19 @@ const TZ = 'Asia/Taipei';
 const taipei = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d); // YYYY-MM-DD
 export const periodOf = (d = new Date()) => taipei(d).slice(0, 7);
 const num = (v: unknown) => (v == null ? null : Number(v));
+
+/** 夏月：6～9 月（台電夏月電價期間） */
+export const isSummer = (period: string) => { const m = Number(period.slice(5, 7)); return m >= 6 && m <= 9; };
+
+/** 這間房這一期的每度電價：物業有設就用物業的（夏月／非夏月），否則用系統抄表電價 */
+export async function priceFor(unitId: string, period: string, fallback: number | null): Promise<number | null> {
+  const u = await prisma.unit.findUnique({ where: { id: unitId }, select: { property: { select: { elecRate: true, elecSummerRate: true } } } });
+  const base = num(u?.property.elecRate);
+  const summer = num(u?.property.elecSummerRate);
+  if (isSummer(period) && summer != null) return summer;
+  if (base != null) return base;
+  return fallback;
+}
 const kwhStr = (n: number) => `${Math.round(n * 10) / 10} 度`;
 
 /** 解析租客輸入的度數：「12345」「12,345.6 度」 */
@@ -116,7 +130,7 @@ export async function submitReading(o: { ownerId: string; contractId: string; re
   const cfg = await getAutomation(o.ownerId);
   const prev = num(c.unit.meterLastReading);
   const kwh = prev != null ? Math.round((o.reading - prev) * 10) / 10 : null;
-  const price = cfg.meterPrice;
+  const price = await priceFor(c.unitId, o.period, cfg.meterPrice);
   const amount = kwh != null && price != null ? Math.round(kwh * price) : null;
   const pending = await prisma.meterReading.findFirst({ where: { unitId: c.unitId, period: o.period, status: 'PENDING' } });
   const data = { reading: o.reading, prevReading: prev, kwh, unitPrice: price, amount, photo: o.photo ?? pending?.photo ?? null };
@@ -191,6 +205,8 @@ export async function confirmReading(ownerId: string, id: string): Promise<{ ok:
     };
     const target = renewal && covers(renewal) ? renewal : c;
     const existing = await prisma.rentRecord.findUnique({ where: { contractId_year_month: { contractId: target.id, year: y, month: m } } });
+    const per = periodContaining(target, y, m);
+    const rentHere = covers(target) && (!per || (per.year === y && per.month === m));
     if (existing) {
       const newAmount = Number(existing.amount) + amount;
       const paid = Number(existing.paidAmount ?? 0);
@@ -207,7 +223,10 @@ export async function confirmReading(ownerId: string, id: string): Promise<{ ok:
       const rec = await prisma.rentRecord.create({
         data: {
           contractId: target.id, year: y, month: m, dueDate: rentDueDate(y, m, target.rentDueDay),
-          amount: (covers(target) ? Number(target.monthlyRent) : 0) + amount, status: 'PENDING', notes: note,
+          ...(rentHere && per
+            ? { amount: billFor(target, per.months).amount + amount, items: billFor(target, per.months).items as any, months: per.months }
+            : { amount, items: [] }),
+          status: 'PENDING', notes: rentHere ? note : `${note}（只收電費）`,
         },
       });
       recordId = rec.id;
@@ -249,7 +268,7 @@ export async function fixReading(ownerId: string, id: string, reading: number) {
   if (prev != null && reading < prev) return { ok: false as const, error: `度數不能小於上次（${prev}）` };
   const cfg = await getAutomation(ownerId);
   const kwh = prev != null ? Math.round((reading - prev) * 10) / 10 : null;
-  const price = cfg.meterPrice ?? num(r.unitPrice);
+  const price = (await priceFor(r.unitId, r.period, cfg.meterPrice)) ?? num(r.unitPrice);
   await prisma.meterReading.update({ where: { id }, data: { reading, kwh, unitPrice: price, amount: kwh != null && price != null ? Math.round(kwh * price) : null } });
   return { ok: true as const };
 }
@@ -303,11 +322,13 @@ export async function sendMeterRequests(now = new Date()) {
   const today = taipei(now);
   const day = Number(today.slice(8, 10));
   const lastDay = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).getUTCDate();
-  const settings = await prisma.automationSetting.findMany({ where: { meterPrice: { not: null } } });
+  const settings = await prisma.automationSetting.findMany({ select: { userId: true, meterPrice: true } });
   let sent = 0;
   for (const s of settings) {
     const cfg = await getAutomation(s.userId);
-    if (!cfg.flags.meter || cfg.meterPrice == null) continue;
+    if (!cfg.flags.meter) continue;
+    // 沒設系統電價、也沒有任何物業自己設電價 → 不抄
+    if (cfg.meterPrice == null && !(await prisma.property.count({ where: { userId: s.userId, elecRate: { not: null } } }))) continue;
     if (Math.min(cfg.meterDay, lastDay) !== day) continue;
     const ch = await channelFor(s.userId);
     if (!ch) continue;

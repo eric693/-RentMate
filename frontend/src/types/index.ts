@@ -17,8 +17,19 @@ export interface Property {
   name: string;
   address: string;
   description?: string;
+  elecRate?: number | string | null;
+  elecSummerRate?: number | string | null;
+  feeSettings?: Record<string, FeeSetting> | null;
   units: Unit[];
 }
+
+export interface FeeSetting { bearer: 'LANDLORD' | 'TENANT' | 'SPLIT'; collect: 'SELF' | 'LANDLORD'; billing: 'ACTUAL' | 'FIXED'; note?: string }
+export interface Equipment { id: string; name: string; category: string; qty: number; condition: string; photos: string[]; note: string }
+export interface FeeDefault { name: string; amount: number }
+export interface ContractFee { name: string; amount: number; kind: 'INCOME' | 'PASS' }
+export interface CoTenant { name: string; phone: string; idNumber: string; relation: string; signer: boolean }
+export interface Subsidy { status: string; amount: number | null; start: string | null; end: string | null; payout: string; disclose: boolean; note: string }
+export interface ContractNote { id: string; at: string; by: string; text: string }
 
 export interface Unit {
   id: string;
@@ -28,6 +39,11 @@ export interface Unit {
   type?: string;
   monthlyRent: number;
   status: 'VACANT' | 'OCCUPIED';
+  areaPing?: number | string | null;
+  deposit?: number | string | null;
+  feeDefaults?: FeeDefault[] | null;
+  equipment?: Equipment[] | null;
+  description?: string | null;
   contracts?: Contract[];
   maintenanceRequests?: MaintenanceRequest[];
 }
@@ -39,6 +55,13 @@ export interface Tenant {
   email?: string;
   idNumber?: string;
   emergencyContact?: string;
+  emergencyPhone?: string | null;
+  tenantType?: 'PERSON' | 'COMPANY';
+  companyName?: string | null;
+  companyTaxId?: string | null;
+  birthday?: string | null;
+  mailingAddress?: string | null;
+  registeredAddress?: string | null;
   lineUserId?: string;
   lineDisplayName?: string;
   lineBindingCode?: string;
@@ -58,6 +81,16 @@ export interface Contract {
   depositAmount: number;
   depositPaid: boolean;
   rentDueDay: number;
+  openEnded?: boolean;
+  billingCycle?: number;
+  fees?: ContractFee[] | null;
+  coTenants?: CoTenant[] | null;
+  subsidy?: Subsidy | null;
+  noteLog?: ContractNote[] | null;
+  creditBalance?: number | string;
+  terminatedAt?: string | null;
+  terminationNote?: string | null;
+  originalEndDate?: string | null;
   status: 'PENDING' | 'ACTIVE' | 'EXPIRED' | 'TERMINATED';
   renewalStatus?: 'ASKED' | 'RENEWED' | 'DECLINED' | null;
   renewedFromId?: string | null;
@@ -86,6 +119,8 @@ export interface RentRecord {
   status: 'PENDING' | 'PAID' | 'OVERDUE' | 'PARTIAL';
   paymentMethod?: string;
   notes?: string;
+  months?: number;
+  items?: { name: string; amount: number; kind: string }[] | null;
   contract?: Contract & { tenant?: Tenant; unit?: Unit & { property?: Property } };
 }
 

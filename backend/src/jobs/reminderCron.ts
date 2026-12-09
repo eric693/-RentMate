@@ -119,13 +119,7 @@ async function generateNewMonthRentRecords() {
     where: { status: 'ACTIVE', endDate: { gte: now } },
   });
 
-  for (const contract of contracts) {
-    const dueDate = rentDueDate(year, month, contract.rentDueDay);
-    await prisma.rentRecord.upsert({
-      where: { contractId_year_month: { contractId: contract.id, year, month } },
-      update: {},
-      create: { contractId: contract.id, year, month, dueDate, amount: contract.monthlyRent, status: 'PENDING' },
-    });
-  }
+  const { generateCurrentPeriod } = await import('../services/rentService');
+  for (const contract of contracts) await generateCurrentPeriod(contract, now);
   console.log(`Generated rent records for ${year}/${month}`);
 }

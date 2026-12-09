@@ -41,14 +41,17 @@ model User {
 }
 
 model Property {
-  id            String   @id @default(cuid())
-  userId        String
-  name          String
-  address       String
-  district      String? // 行政區（租金行情分群用，未填則由 address 推斷）
-  description   String?
-  purchasePrice Decimal? @db.Decimal(14, 2)
-  createdAt     DateTime @default(now())
+  id             String   @id @default(cuid())
+  userId         String
+  name           String
+  address        String
+  district       String? // 行政區（租金行情分群用，未填則由 address 推斷）
+  description    String?
+  purchasePrice  Decimal? @db.Decimal(14, 2)
+  elecRate       Decimal? @db.Decimal(6, 2) // 這棟的每度電價（非夏月或全年）；空白＝用系統抄表電價
+  elecSummerRate Decimal? @db.Decimal(6, 2) // 夏月（6～9 月）每度電價；空白＝同非夏月
+  feeSettings    Json? // 各項費用由誰負擔：{ 管理費: { bearer, collect, billing } }
+  createdAt      DateTime @default(now())
 
   user         User           @relation(fields: [userId], references: [id])
   units        Unit[]
@@ -78,6 +81,10 @@ model Unit {
   prepaidLowAlertedAt DateTime? // 上次發出低餘額告警的時間，儲值回門檻以上會清空
 
   meterLastReading Decimal? @db.Decimal(10, 1) // 抄表：上次確認的電表度數
+
+  deposit     Decimal? @db.Decimal(10, 2) // 預設押金（新合約帶入）
+  feeDefaults Json? // 預設費用 [{ name, amount }]，新合約自動帶入
+  equipment   Json? // 設備清單 [{ id, name, category, qty, condition, photos, note }]
 
   property            Property             @relation(fields: [propertyId], references: [id])
   contracts           Contract[]
@@ -112,6 +119,13 @@ model Tenant {
   payToken              String?   @unique // 租客專屬付款連結 /pay/:token（免登入回報轉帳）
   lineInviteRemindedAt  DateTime? // 簽約後未綁 LINE，已提醒房東的時間
   moveInGuideSentAt     DateTime?
+  tenantType            String    @default("PERSON") // PERSON 個人 / COMPANY 公司機構
+  companyName           String?
+  companyTaxId          String?
+  birthday              DateTime?
+  mailingAddress        String? // 通訊地址
+  registeredAddress     String? // 戶籍地址
+  emergencyPhone        String?
   createdAt             DateTime  @default(now())
 
   user                User                  @relation(fields: [userId], references: [id])
@@ -151,15 +165,27 @@ model Contract {
   documentSentAt    DateTime?
 
   // 續約：ASKED（已用 LINE 詢問房東）| RENEWED | DECLINED
-  renewalStatus  String?
-  renewalAskedAt DateTime?
+  renewalStatus   String?
+  renewalAskedAt  DateTime?
   moveOutNoticeAt DateTime? // 到期前 7 天已傳退租須知
-  renewedFromId  String?   @unique
-  renewedFrom    Contract? @relation("Renewal", fields: [renewedFromId], references: [id], onDelete: SetNull)
-  renewal        Contract? @relation("Renewal")
+  renewedFromId   String?   @unique
+  renewedFrom     Contract? @relation("Renewal", fields: [renewedFromId], references: [id], onDelete: SetNull)
+  renewal         Contract? @relation("Renewal")
 
   // 發票買受人（開立成功後存回，下次免填）：{ type, name, ubn, email, address, carrierType, carrierNum, loveCode }
   invoiceProfile Json?
+
+  openEnded       Boolean      @default(false) // 不定期租約（endDate 存 2099-12-31）
+  billingCycle    Int          @default(1) // 幾個月開一次帳單：1 月繳、2 雙月、3 季繳、6 半年、12 年繳
+  fees            Json? // 每月固定費用 [{ name, amount, kind: INCOME 收入 | PASS 代收代付 }]
+  coTenants       Json? // 其他承租人 [{ name, phone, idNumber, relation, signer }]
+  subsidy         Json? // 租金補貼 { status, amount, start, end, payout, disclose, note }
+  noteLog         Json? // 租約備註紀錄 [{ at, by, text }]
+  creditBalance   Decimal      @default(0) @db.Decimal(10, 2) // 預繳餘額
+  terminatedAt    DateTime? // 提前解約的退租日
+  terminationNote String?
+  originalEndDate DateTime? // 提前解約或轉不定期前的原到期日
+  credits         RentCredit[]
 
   unit           Unit            @relation(fields: [unitId], references: [id])
   tenant         Tenant          @relation(fields: [tenantId], references: [id])
@@ -223,6 +249,9 @@ model RentRecord {
   paymentMethod String?
   notes         String?
   createdAt     DateTime   @default(now())
+
+  months Int   @default(1) // 這張帳單涵蓋幾個月（季繳＝3）
+  items  Json? // 帳單明細 [{ name, amount, kind: RENT | INCOME | PASS }]
 
   contract        Contract         @relation(fields: [contractId], references: [id])
   reminderLogs    ReminderLog[]
@@ -829,6 +858,20 @@ model EInvoiceAllowance {
 }
 
 // ── 包裹代收 ────────────────────────────────────────────
+model RentCredit {
+  id           String   @id @default(cuid())
+  contractId   String
+  amount       Decimal  @db.Decimal(10, 2) // 正：存入預繳餘額；負：抵扣或退還
+  kind         String // OVERPAY 多收 / APPLY 抵扣帳單 / REFUND 退還 / ADJUST 手動調整 / TERMINATE 解約轉入 / REBILL 重算轉入
+  rentRecordId String?
+  note         String?
+  createdAt    DateTime @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId])
+}
+
 model Parcel {
   id          String    @id @default(cuid())
   userId      String // 房東（擁有者）

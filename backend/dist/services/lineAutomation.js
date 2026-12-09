@@ -44,6 +44,7 @@ exports.handleRepairImage = handleRepairImage;
 exports.notifyLandlordRepair = notifyLandlordRepair;
 exports.scheduleMaintenance = scheduleMaintenance;
 exports.onMaintenanceCompleted = onMaintenanceCompleted;
+const rentService_1 = require("./rentService");
 const app_1 = require("../app");
 const lineService_1 = require("./lineService");
 Object.defineProperty(exports, "boundTenants", { enumerable: true, get: function () { return lineService_1.boundTenants; } });
@@ -324,7 +325,7 @@ async function menu(ch, uid, k, token) {
                 subtitle: `${c.unit.property.name} ${c.unit.unitNumber}`,
                 tone: 'info',
                 body: [
-                    (0, lineFlex_1.row)('租期', `${ymd(c.startDate)}～${ymd(c.endDate)}`),
+                    (0, lineFlex_1.row)('租期', (0, rentService_1.isOpenEnd)(c.endDate) ? `${ymd(c.startDate)} 起（不定期）` : `${ymd(c.startDate)}～${ymd(c.endDate)}`),
                     (0, lineFlex_1.row)('剩餘', c.status === 'ACTIVE' ? `${daysLeft} 天` : '尚未開始'),
                     (0, lineFlex_1.row)('月租金', NT(Number(c.monthlyRent)), { bold: true }),
                     (0, lineFlex_1.row)('繳租日', `每月 ${c.rentDueDay} 日`),
@@ -336,7 +337,7 @@ async function menu(ch, uid, k, token) {
                     ...(next && !next.signedAt && next.signToken ? [(0, lineFlex_1.uriButton)('簽署續約', `${APP()}/sign/${next.signToken}`)] : []),
                     ...(docUrl ? [(0, lineFlex_1.uriButton)(c.signedAt ? '查看租約書' : '查看並簽署租約', docUrl, !next || !!next.signedAt)] : []),
                 ],
-            }))], `我的租約：${c.unit.property.name} ${c.unit.unitNumber}，${ymd(c.startDate)}～${ymd(c.endDate)}，月租 ${NT(Number(c.monthlyRent))}`);
+            }))], `我的租約：${c.unit.property.name} ${c.unit.unitNumber}，${ymd(c.startDate)}～${(0, rentService_1.isOpenEnd)(c.endDate) ? '不定期' : ymd(c.endDate)}，月租 ${NT(Number(c.monthlyRent))}`);
         return;
     }
     if (k === 'contact') {

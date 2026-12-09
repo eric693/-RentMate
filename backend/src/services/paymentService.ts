@@ -144,6 +144,8 @@ export async function reconcilePayment(
   );
   const { sendRentReceipt } = await import('./receiptService');
   await sendRentReceipt(target.id, np.amount, np.paidAt);
+  const { settleOverpayment } = await import('./rentService');
+  await settleOverpayment(target.id).catch((e) => console.error('[credit] settle', e));
 
   return {
     status: fullyPaid ? 'MATCHED' : 'PARTIAL',
@@ -284,6 +286,8 @@ export async function manualMatch(paymentId: string, rentRecordId: string, userI
 
   const { sendRentReceipt } = await import('./receiptService');
   await sendRentReceipt(rentRecordId, Number(payment.amount), payment.paidAt).catch(() => false);
+  const { settleOverpayment } = await import('./rentService');
+  await settleOverpayment(rentRecordId).catch((e) => console.error('[credit] settle', e));
   return {
     status: fullyPaid ? 'MATCHED' : 'PARTIAL',
     paymentId,

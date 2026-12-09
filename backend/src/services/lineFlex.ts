@@ -1,4 +1,5 @@
 import * as line from '@line/bot-sdk';
+import { isOpenEnd } from './rentService';
 
 // LINE Flex Message 版型。
 // 1. textToFlex：把系統原本的文字通知（第一行標題、「項目：內容」、網址）自動排成卡片
@@ -218,7 +219,7 @@ export function signInviteFlex(o: { tenantName: string; room: string; address?: 
     sep(),
     row('物件', o.room),
     ...(o.address ? [row('地址', o.address)] : []),
-    row('租期', `${ymd(o.start)}～${ymd(o.end)}`),
+    row('租期', isOpenEnd(o.end) ? `${ymd(o.start)} 起（不定期）` : `${ymd(o.start)}～${ymd(o.end)}`),
     row('月租金', NT(o.rent), { bold: true }),
     ...(o.deposit ? [row('押金', NT(o.deposit))] : []),
   ];

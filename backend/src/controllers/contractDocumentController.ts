@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { isOpenEnd } from '../services/rentService';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
@@ -104,7 +105,7 @@ export async function sendContractDocument(req: AuthRequest, res: Response) {
 
   const text = contract.signedAt
     ? `📄 租約書\n\n${contract.tenant.name} 您好，\n以下是 ${propName} ${unitNum} 的租賃契約內容，供您留存查閱。\n\n${link}`
-    : `📄 租約書與簽署邀請\n\n${contract.tenant.name} 您好，\n房東已備妥 ${propName} ${unitNum} 的租賃契約。\n\n📋 租期：${contract.startDate.toLocaleDateString('zh-TW')} ～ ${contract.endDate.toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊連結詳閱條款並完成電子簽署：\n${link}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
+    : `📄 租約書與簽署邀請\n\n${contract.tenant.name} 您好，\n房東已備妥 ${propName} ${unitNum} 的租賃契約。\n\n📋 租期：${contract.startDate.toLocaleDateString('zh-TW')} ～ ${isOpenEnd(contract.endDate) ? '不定期' : contract.endDate.toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊連結詳閱條款並完成電子簽署：\n${link}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
 
   const sent = await sendTenantMessages(contract.tenant.id, [signInviteFlex({
     tenantName: contract.tenant.name, room: `${propName} ${unitNum}`, address: contract.unit.property.address,

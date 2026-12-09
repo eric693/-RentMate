@@ -98,7 +98,13 @@ async function confirmPayment(req, res) {
         const { sendRentReceipt } = await Promise.resolve().then(() => __importStar(require('../services/receiptService')));
         await sendRentReceipt(id, paid - Number(record.paidAmount ?? 0), updated.paidDate ?? new Date()).catch(() => false);
     }
-    res.json(updated);
+    // 收超過應收：多的轉預繳餘額（toCredit=false 時照舊記在這張帳單上）
+    let credited = 0;
+    if (req.body.toCredit !== false) {
+        const { settleOverpayment } = await Promise.resolve().then(() => __importStar(require('../services/rentService')));
+        credited = await settleOverpayment(id);
+    }
+    res.json({ ...updated, credited });
 }
 async function markOverdue(req, res) {
     const now = new Date();

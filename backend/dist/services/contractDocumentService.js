@@ -6,6 +6,8 @@ exports.getDocument = getDocument;
 exports.renderDocument = renderDocument;
 const statementService_1 = require("./statementService");
 const app_1 = require("../app");
+const rentService_1 = require("./rentService");
+const leaseFields_1 = require("./leaseFields");
 // 租約書全文。內容存 {{變數}} 佔位符，顯示與傳送時才代入合約的實際欄位，
 // 這樣改了月租金或起訖日，租約書不用重打。
 exports.DOCUMENT_VARIABLES = [
@@ -24,22 +26,35 @@ exports.DOCUMENT_VARIABLES = [
     { key: 'payAccount', label: '租金匯款帳號（合約虛擬帳號或收款帳戶）' },
     { key: 'today', label: '今日日期' },
     { key: 'notes', label: '合約備註' },
+    { key: 'tenantId', label: '承租人身分證字號／統編' },
+    { key: 'tenantAddress', label: '承租人戶籍地址' },
+    { key: 'tenantMailing', label: '承租人通訊地址' },
+    { key: 'tenantPhone', label: '承租人電話' },
+    { key: 'emergency', label: '緊急聯絡人' },
+    { key: 'coTenants', label: '其他承租人' },
+    { key: 'billingCycle', label: '繳費週期（月繳／季繳…）' },
+    { key: 'fees', label: '每月固定費用' },
+    { key: 'feeTerms', label: '各項費用負擔方式' },
+    { key: 'equipment', label: '附屬設備清單' },
 ];
 /** 內政部住宅租賃定型化契約的常見條款，作為新合約的起始範本。 */
 exports.DEFAULT_TEMPLATE = `住宅租賃契約書
 
 出租人（以下簡稱甲方）：{{landlord}}
 承租人（以下簡稱乙方）：{{tenant}}
+其他承租人：{{coTenants}}
 
 第一條　租賃標的
 甲方將坐落於 {{address}} 之 {{property}} {{unit}} 房（面積約 {{area}} 坪）出租予乙方使用。
+附屬設備：{{equipment}}
 
 第二條　租賃期間
 自 {{startDate}} 起至 {{endDate}} 止，共計 {{months}} 個月。
 租期屆滿前，經雙方合意得續訂租約。
 
 第三條　租金及押金
-一、月租金新臺幣 {{rent}} 元整，乙方應於每月 {{dueDay}} 日前匯入：{{payAccount}}。
+一、月租金新臺幣 {{rent}} 元整，{{billingCycle}}，乙方應於每期第一個月 {{dueDay}} 日前匯入：{{payAccount}}。
+　　另按月收取：{{fees}}。
 二、押金新臺幣 {{deposit}} 元整，於本契約簽訂時由乙方交付甲方。
 三、押金於租期屆滿、乙方遷空返還租賃標的並結清相關費用後，由甲方無息返還。
 
@@ -50,7 +65,7 @@ exports.DEFAULT_TEMPLATE = `住宅租賃契約書
 
 第五條　水電及管理費用
 一、電費依台灣電力公司計價標準計收，不得超過台電夏月／非夏月每度平均電價。
-二、水費、瓦斯費及其他費用之分擔方式，依雙方另行約定辦理。
+二、其他費用之負擔：{{feeTerms}}。
 三、上開費用之抄表與分攤明細，甲方應提供乙方查閱。
 
 第六條　修繕義務
@@ -74,6 +89,11 @@ exports.DEFAULT_TEMPLATE = `住宅租賃契約書
 立契約書人
 出租人（甲方）：{{landlord}}
 承租人（乙方）：{{tenant}}
+身分證字號／統一編號：{{tenantId}}
+戶籍地址：{{tenantAddress}}
+通訊地址：{{tenantMailing}}
+電話：{{tenantPhone}}
+緊急聯絡人：{{emergency}}
 
 中華民國 {{today}}
 `;
@@ -86,17 +106,36 @@ async function buildContext(contractId) {
         },
     });
     const fmt = (d) => d.toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric' });
+    const open = (0, rentService_1.isOpenEnd)(c.endDate);
     const months = Math.max(1, Math.round((c.endDate.getTime() - c.startDate.getTime()) / (30.44 * 86400000)));
+    const co = Array.isArray(c.coTenants) ? c.coTenants : [];
+    const equip = Array.isArray(c.unit.equipment) ? c.unit.equipment : [];
+    const fees = (0, rentService_1.feesOf)(c);
+    const settings = (0, leaseFields_1.cleanFeeSettings)(c.unit.property.feeSettings);
+    const feeTerms = typeof settings === 'string' ? [] : Object.entries(settings)
+        .sort(([a], [b]) => (leaseFields_1.FEE_ITEMS.indexOf(a) + 1 || 99) - (leaseFields_1.FEE_ITEMS.indexOf(b) + 1 || 99))
+        .map(([k, v]) => `${k}${(0, leaseFields_1.BEARER_TEXT)(v)}`);
+    const t = c.tenant;
     return {
         landlord: c.unit.property.user.name ?? '',
-        tenant: c.tenant.name,
+        tenant: t.tenantType === 'COMPANY' && t.companyName ? `${t.companyName}（代表人 ${t.name}）` : t.name,
         property: c.unit.property.name,
         address: c.unit.property.address ?? '',
         unit: c.unit.unitNumber,
         area: c.unit.areaPing ? String(Number(c.unit.areaPing)) : '—',
         startDate: fmt(c.startDate),
-        endDate: fmt(c.endDate),
-        months: String(months),
+        endDate: open ? '不定期（未約定終止日）' : fmt(c.endDate),
+        months: open ? '不定期' : String(months),
+        tenantId: (t.tenantType === 'COMPANY' ? t.companyTaxId : t.idNumber) || '—',
+        tenantAddress: t.registeredAddress || '—',
+        tenantMailing: t.mailingAddress || t.registeredAddress || '—',
+        tenantPhone: t.phone || '—',
+        emergency: [t.emergencyContact, t.emergencyPhone].filter(Boolean).join(' ') || '—',
+        coTenants: co.length ? co.map((x) => `${x.name}${x.relation ? `（${x.relation}）` : ''}${x.signer === false ? '（非簽約人）' : ''}`).join('、') : '無',
+        billingCycle: rentService_1.CYCLES[(0, rentService_1.cycleOf)(c)],
+        fees: fees.length ? fees.map((f) => `${f.name}新臺幣 ${f.amount.toLocaleString()} 元`).join('、') : '無',
+        feeTerms: feeTerms.length ? feeTerms.join('；') : '依雙方另行約定辦理',
+        equipment: equip.length ? equip.map((e) => `${e.name}${e.qty > 1 ? ` ×${e.qty}` : ''}`).join('、') : '無',
         rent: Number(c.monthlyRent).toLocaleString(),
         deposit: Number(c.depositAmount).toLocaleString(),
         dueDay: String(c.rentDueDay),

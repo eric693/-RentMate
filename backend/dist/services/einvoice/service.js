@@ -34,6 +34,7 @@ exports.proof = proof;
 exports.autoIssueAll = autoIssueAll;
 const crypto_1 = __importDefault(require("crypto"));
 const app_1 = require("../../app");
+const rentService_1 = require("../rentService");
 const secretBox_1 = require("../secretBox");
 const lineService_1 = require("../lineService");
 const providers_1 = require("./providers");
@@ -205,15 +206,22 @@ async function recordItems(r, from, to) {
     const total = Math.round(Number(r.amount));
     const elecRows = await app_1.prisma.meterReading.findMany({ where: { rentRecordId: r.id, status: 'CONFIRMED' }, select: { amount: true } });
     const elec = Math.round(elecRows.reduce((s, x) => s + Number(x.amount ?? 0), 0));
-    const rent = Math.min(Math.round(Number(r.contract.monthlyRent)), total);
-    const elecPart = Math.min(elec, Math.max(0, total - rent));
-    const other = Math.max(0, total - rent - elecPart);
-    const label = `${r.year}/${p2(r.month)}`;
-    const segs = [
-        [`${label} 租金`, rent],
-        [`${label} 電費`, elecPart],
-        [`${label} ${r.notes?.includes('水') ? '水電及其他費用' : '其他費用'}`, other],
-    ];
+    const label = (0, rentService_1.periodLabel)(r);
+    // 新帳單有明細（租金＋各項固定費用）；舊帳單沒有就當作只有月租
+    const sched = Array.isArray(r.items) && r.items.length
+        ? r.items.map((i) => [`${label} ${String(i?.name ?? '費用')}`, Math.round(Number(i?.amount ?? 0))])
+        : [[`${label} 租金`, Math.round(Number(r.contract.monthlyRent)) * (r.months || 1)]];
+    const segs = [];
+    let left = total;
+    for (const [n, a] of sched) {
+        const v = Math.min(Math.max(0, a), left);
+        segs.push([n, v]);
+        left -= v;
+    }
+    const elecPart = Math.min(elec, left);
+    const other = Math.max(0, left - elecPart);
+    segs.push([`${label} 電費`, elecPart]);
+    segs.push([`${label} ${r.notes?.includes('水') ? '水電及其他費用' : '其他費用'}`, other]);
     // 收款超過帳單金額（預繳）也照收到的錢開
     if (to > total)
         segs.push([`${label} 預收款`, to - total]);

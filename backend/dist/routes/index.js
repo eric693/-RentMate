@@ -65,6 +65,7 @@ const lineController_1 = require("../controllers/lineController");
 const calendarController_1 = require("../controllers/calendarController");
 const scheduleController_1 = require("../controllers/scheduleController");
 const collectionWorkbenchController_1 = require("../controllers/collectionWorkbenchController");
+const leaseController_1 = require("../controllers/leaseController");
 const roiController_1 = require("../controllers/roiController");
 const taxExportController_1 = require("../controllers/taxExportController");
 const paymentController_1 = require("../controllers/paymentController");
@@ -107,6 +108,10 @@ router.delete('/properties/:id', auth_1.requireAuth, propertyController_1.delete
 router.get('/properties/:propertyId/units', auth_1.requireAuth, unitController_1.getUnits);
 router.post('/properties/:propertyId/units', auth_1.requireAuth, unitController_1.createUnit);
 router.put('/units/:id', auth_1.requireAuth, unitController_1.updateUnit);
+router.post('/properties/:propertyId/units/batch', auth_1.requireAuth, unitController_1.batchCreateUnits);
+router.put('/properties/:propertyId/units/batch', auth_1.requireAuth, unitController_1.batchUpdateUnits);
+router.post('/units/:id/apply', auth_1.requireAuth, unitController_1.applyUnitSettings);
+router.post('/units/:id/equipment-photo', auth_1.requireAuth, unitController_1.uploadEquipmentPhoto);
 router.delete('/units/:id', auth_1.requireAuth, unitController_1.deleteUnit);
 // Tenants
 router.get('/tenants', auth_1.requireAuth, tenantController_1.getTenants);
@@ -144,6 +149,14 @@ router.delete('/contracts/:id', auth_1.requireAuth, crudController_1.deleteContr
 router.post('/contracts/:id/sign-invite', auth_1.requireAuth, contractController_1.generateSignInvite);
 router.get('/contracts/:id/signing', auth_1.requireAuth, contractController_1.getSigning);
 router.post('/contracts/:id/renew', auth_1.requireAuth, contractController_1.renewContractApi);
+router.post('/contracts/:id/terminate', auth_1.requireAuth, leaseController_1.terminateContract);
+router.post('/contracts/:id/open-ended', auth_1.requireAuth, leaseController_1.toOpenEnded);
+router.post('/contracts-open-ended', auth_1.requireAuth, leaseController_1.bulkOpenEnded);
+router.get('/contracts/:id/credit', auth_1.requireAuth, leaseController_1.getCredit);
+router.post('/contracts/:id/credit', auth_1.requireAuth, leaseController_1.changeCredit);
+router.post('/contracts/:id/notes', auth_1.requireAuth, leaseController_1.addContractNote);
+router.delete('/contracts/:id/notes/:noteId', auth_1.requireAuth, leaseController_1.deleteContractNote);
+router.post('/rent-records/backfill', auth_1.requireAuth, leaseController_1.backfillPaid);
 router.post('/contracts/:id/decline-renewal', auth_1.requireAuth, contractController_1.declineRenewalApi);
 router.post('/contracts/:id/compliance-check', auth_1.requireAuth, contractController_2.checkCompliance);
 // Handover（點交相冊）

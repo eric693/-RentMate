@@ -1,7 +1,8 @@
 import { Response, Request } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
-import { generateMonthlyRentRecords } from '../services/rentService';
+import { generateMonthlyRentRecords, rebuildSchedule, cleanFees, OPEN_END, isOpenEnd } from '../services/rentService';
+import { cleanCoTenants, cleanSubsidy } from '../services/leaseFields';
 import { sendTenantMessage, sendTenantMessages, sendLandlordMessage } from '../services/lineService';
 import { signInviteFlex } from '../services/lineFlex';
 import { renderDocument } from '../services/contractDocumentService';
@@ -60,8 +61,36 @@ export async function getContracts(req: AuthRequest, res: Response) {
   res.json(contracts);
 }
 
+/** 合約的附加欄位（新增、編輯共用）。回傳錯誤字串或要寫入的資料 */
+function leaseExtras(body: any): string | Record<string, any> {
+  const out: Record<string, any> = {};
+  if (body.billingCycle !== undefined) {
+    const n = Number(body.billingCycle);
+    if (![1, 2, 3, 6, 12].includes(n)) return '繳費週期不正確';
+    out.billingCycle = n;
+  }
+  if (body.fees !== undefined) {
+    const f = cleanFees(body.fees);
+    if (typeof f === 'string') return f;
+    out.fees = f;
+  }
+  if (body.coTenants !== undefined) {
+    const t = cleanCoTenants(body.coTenants);
+    if (typeof t === 'string') return t;
+    out.coTenants = t;
+  }
+  if (body.subsidy !== undefined) {
+    const v = cleanSubsidy(body.subsidy);
+    if (typeof v === 'string') return v;
+    out.subsidy = v ?? null;
+  }
+  return out;
+}
+
 export async function createContract(req: AuthRequest, res: Response) {
-  const { unitId, tenantId, startDate, endDate, monthlyRent, depositAmount, depositPaid, rentDueDay, notes } = req.body;
+  const { unitId, tenantId, startDate, monthlyRent, depositAmount, depositPaid, rentDueDay, notes } = req.body;
+  const openEnded = req.body.openEnded === true || req.body.openEnded === 'true';
+  const endDate = openEnded ? OPEN_END.toISOString().slice(0, 10) : req.body.endDate;
   if (!unitId || !tenantId || !startDate || !endDate || !monthlyRent) {
     res.status(400).json({ error: '請填寫所有必填欄位' });
     return;
@@ -81,6 +110,8 @@ export async function createContract(req: AuthRequest, res: Response) {
   if (!(rent > 0) || !(deposit >= 0)) { res.status(400).json({ error: '租金或押金金額不正確' }); return; }
   if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) { res.status(400).json({ error: '每月繳租日需為 1～31' }); return; }
   if (new Date(endDate) <= new Date(startDate)) { res.status(400).json({ error: '結束日期需晚於開始日期' }); return; }
+  const extras = leaseExtras(req.body);
+  if (typeof extras === 'string') { res.status(400).json({ error: extras }); return; }
 
   const contract = await prisma.contract.create({
     data: {
@@ -93,6 +124,8 @@ export async function createContract(req: AuthRequest, res: Response) {
       depositPaid: depositPaid ?? false,
       rentDueDay: dueDay,
       notes: notes || null,
+      openEnded,
+      ...extras,
     },
   });
 
@@ -111,24 +144,56 @@ export async function updateContract(req: AuthRequest, res: Response) {
   if (!contract || contract.unit.property.userId !== req.userId!) {
     res.status(404).json({ error: '找不到合約' }); return;
   }
-  const { startDate, endDate, status, notes, depositPaid, monthlyRent, depositAmount, rentDueDay } = req.body;
+  const { startDate, status, notes, depositPaid, monthlyRent, depositAmount, rentDueDay } = req.body;
   const dueDay = rentDueDay !== undefined && rentDueDay !== '' ? Number(rentDueDay) : undefined;
   if (dueDay !== undefined && (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31)) {
     res.status(400).json({ error: '每月繳租日需為 1～31' }); return;
   }
+  if (status !== undefined && !['ACTIVE', 'EXPIRED', 'TERMINATED', 'PENDING'].includes(status)) { res.status(400).json({ error: '合約狀態不正確' }); return; }
+  const rent = monthlyRent !== undefined && monthlyRent !== '' ? Number(monthlyRent) : undefined;
+  if (rent !== undefined && !(rent > 0)) { res.status(400).json({ error: '月租金不正確' }); return; }
+  const deposit = depositAmount !== undefined && depositAmount !== '' ? Number(depositAmount) : undefined;
+  if (deposit !== undefined && !(deposit >= 0)) { res.status(400).json({ error: '押金不正確' }); return; }
+  // 不定期：到期日改存 2099-12-31；取消不定期要給到期日
+  const openEnded = req.body.openEnded === undefined ? undefined : req.body.openEnded === true || req.body.openEnded === 'true';
+  let endDate: Date | undefined = req.body.endDate ? new Date(req.body.endDate) : undefined;
+  if (openEnded === true) endDate = OPEN_END;
+  if (openEnded === false && contract.openEnded && !req.body.endDate) { res.status(400).json({ error: '取消不定期請填到期日' }); return; }
+  const start = startDate ? new Date(startDate) : contract.startDate;
+  if (endDate && Number.isNaN(endDate.getTime())) { res.status(400).json({ error: '到期日格式不正確' }); return; }
+  if (Number.isNaN(start.getTime())) { res.status(400).json({ error: '起租日格式不正確' }); return; }
+  if ((endDate ?? contract.endDate) <= start) { res.status(400).json({ error: '結束日期需晚於開始日期' }); return; }
+  const extras = leaseExtras(req.body);
+  if (typeof extras === 'string') { res.status(400).json({ error: extras }); return; }
+
   const updated = await prisma.contract.update({
     where: { id },
     data: {
-      startDate: startDate ? new Date(startDate) : undefined,
-      endDate: endDate ? new Date(endDate) : undefined,
+      startDate: startDate ? start : undefined,
+      endDate,
+      ...(openEnded !== undefined ? { openEnded } : {}),
+      ...(openEnded === true && !contract.openEnded ? { originalEndDate: contract.endDate } : {}),
       status, notes, depositPaid,
-      monthlyRent: monthlyRent !== undefined && monthlyRent !== '' ? Number(monthlyRent) : undefined,
-      depositAmount: depositAmount !== undefined && depositAmount !== '' ? Number(depositAmount) : undefined,
+      monthlyRent: rent,
+      depositAmount: deposit,
       rentDueDay: dueDay,
+      ...extras,
     },
   });
+  // 影響帳單的欄位改了 → 重排還沒收過錢的帳單（rebill=false 可跳過）
+  const changed = (a: unknown, b: unknown) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
+  const billingChanged = updated.startDate.getTime() !== contract.startDate.getTime()
+    || updated.endDate.getTime() !== contract.endDate.getTime()
+    || updated.rentDueDay !== contract.rentDueDay
+    || Number(updated.monthlyRent) !== Number(contract.monthlyRent)
+    || updated.billingCycle !== contract.billingCycle
+    || changed(updated.fees, contract.fees);
+  let rebuilt: { removed: number; created: number; kept: number } | null = null;
+  if (billingChanged && req.body.rebill !== false && updated.status !== 'PENDING') {
+    rebuilt = await rebuildSchedule(id, new Date(), { oldStart: contract.startDate });
+  }
   if (status) await (await import('../services/renewalService')).syncUnitStatus(contract.unitId);
-  res.json(updated);
+  res.json({ ...updated, rebuilt });
 }
 
 export async function generateSignInvite(req: AuthRequest, res: Response) {
@@ -165,7 +230,7 @@ export async function issueSignInvite(id: string, opts: { renewal?: boolean; reu
 
   let sent = false;
   if (tenant.lineUserId) {
-    const text = `📄 ${opts.renewal ? '續約' : '合約'}簽署邀請\n\n您好 ${tenant.name}，\n房東邀請您簽署 ${propName} ${unitNum} 的${opts.renewal ? '續約' : '租賃'}合約。\n\n📋 合約期間：${new Date(contract.startDate).toLocaleDateString('zh-TW')} ～ ${new Date(contract.endDate).toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊以下連結完成電子簽署：\n${signUrl}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
+    const text = `📄 ${opts.renewal ? '續約' : '合約'}簽署邀請\n\n您好 ${tenant.name}，\n房東邀請您簽署 ${propName} ${unitNum} 的${opts.renewal ? '續約' : '租賃'}合約。\n\n📋 合約期間：${new Date(contract.startDate).toLocaleDateString('zh-TW')} ～ ${isOpenEnd(contract.endDate) ? '不定期' : new Date(contract.endDate).toLocaleDateString('zh-TW')}\n💰 月租金：NT$${Number(contract.monthlyRent).toLocaleString()}\n\n請點擊以下連結完成電子簽署：\n${signUrl}\n\n⚠️ 連結僅供本次簽署使用，請勿轉發。`;
     sent = await sendTenantMessages(tenant.id, [signInviteFlex({
       tenantName: tenant.name, room: `${propName} ${unitNum}`, address: contract.unit.property.address,
       start: contract.startDate, end: contract.endDate, rent: Number(contract.monthlyRent), deposit: Number(contract.depositAmount), url: signUrl,

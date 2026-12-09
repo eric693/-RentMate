@@ -10,6 +10,10 @@ import HowTo from '../components/HowTo';
 import SigningModal, { SIGN_STATUS, signStatusOf } from '../components/SigningModal';
 import { BankAccountModal, StatementModal, SendAllStatementsButton } from '../components/BillingModals';
 import RenewModal from '../components/RenewModal';
+import { BackfillModal, CoTenantsEditor, CreditModal, FeesEditor, NotesModal, SubsidyEditor, TerminateModal, emptySubsidy } from '../components/LeaseModals';
+import { Modal } from '../components/UnitTools';
+import { CYCLES, SUBSIDY_STATUS, cycleLabel, endLabel, errMsg, money } from '../lib/lease';
+import { CoTenant, ContractFee, FeeSetting, Subsidy } from '../types';
 
 type FilterType = 'all' | 'active' | 'expiring' | 'expired' | 'terminated';
 
@@ -33,6 +37,13 @@ export default function Contracts() {
   const [signingModal, setSigningModal] = useState<string | null>(null);
   const [statementModal, setStatementModal] = useState<Contract | null>(null);
   const [renewModal, setRenewModal] = useState<Contract | null>(null);
+  const [terminateModal, setTerminateModal] = useState<Contract | null>(null);
+  const [creditModal, setCreditModal] = useState<Contract | null>(null);
+  const [notesModal, setNotesModal] = useState<Contract | null>(null);
+  const [backfillModal, setBackfillModal] = useState<Contract | null>(null);
+  const [openEndedPick, setOpenEndedPick] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const flash = (m: string) => { setToast(m); setTimeout(() => setToast(null), 4000); };
 
   useEffect(() => { fetchAll(); }, []);
 
@@ -56,10 +67,9 @@ export default function Contracts() {
     setLoading(false);
   }
 
-  async function terminate(id: string) {
-    if (!confirm('確定要終止此合約？此操作無法復原。')) return;
-    await api.put(`/contracts/${id}`, { status: 'TERMINATED' });
-    fetchAll();
+  async function toOpenEnded(c: Contract) {
+    if (!confirm(`把 ${c.unit?.unitNumber ?? ''} ${c.tenant?.name ?? ''} 的租約轉為不定期？\n房客繼續住、繼續收租，原到期日之後的帳單會補開。`)) return;
+    try { await api.post(`/contracts/${c.id}/open-ended`); flash('已轉為不定期租約'); fetchAll(); } catch (e) { alert(errMsg(e)); }
   }
 
   async function removeContract(c: Contract) {
@@ -126,7 +136,9 @@ export default function Contracts() {
     TERMINATED: 'bg-gray-100 text-gray-500',
   }[s] ?? 'bg-gray-100 text-gray-500');
 
-  const allUnits = properties.flatMap((p) => p.units.map((u) => ({ ...u, propertyName: p.name })));
+  const allUnits = properties.flatMap((p) => p.units.map((u) => ({ ...u, propertyName: p.name, feeSettings: p.feeSettings ?? null })));
+  const busyUnits = new Set(contracts.filter((c) => c.status === 'ACTIVE' || c.status === 'PENDING').map((c) => c.unitId));
+  const convertible = contracts.filter((c) => c.status === 'EXPIRED' && !c.renewal && !c.terminatedAt && !busyUnits.has(c.unitId));
 
   return (
     <div className="px-6 py-6 max-w-5xl">
@@ -152,6 +164,14 @@ export default function Contracts() {
           <AlertTriangle className="w-4 h-4 text-orange-500 flex-shrink-0" />
           <span className="text-sm text-orange-700">有 <strong>{counts.expiring}</strong> 份合約將在 30 天內到期，請及時處理續租或到期事宜。</span>
           <button onClick={() => setFilter('expiring')} className="ml-auto text-xs text-orange-600 underline whitespace-nowrap">查看</button>
+        </div>
+      )}
+
+      {convertible.length > 0 && (
+        <div className="mb-4 bg-blue-50 border border-blue-200 rounded-2xl px-4 py-3 flex items-center gap-3">
+          <RefreshCw className="w-4 h-4 text-blue-500 flex-shrink-0" />
+          <span className="text-sm text-blue-700">有 <strong>{convertible.length}</strong> 份租約已過到期日、房客還沒搬走嗎？可以轉為不定期租約繼續收租。</span>
+          <button onClick={() => setOpenEndedPick(true)} className="ml-auto text-xs text-blue-600 underline whitespace-nowrap">處理</button>
         </div>
       )}
 
@@ -229,7 +249,7 @@ export default function Contracts() {
                   </div>
                   <div className="text-right">
                     <div className="font-bold text-gray-800">NT${Number(c.monthlyRent).toLocaleString()}</div>
-                    <div className="text-xs text-gray-400">/月</div>
+                    <div className="text-xs text-gray-400">/月{(c.billingCycle ?? 1) > 1 ? `・${cycleLabel(c.billingCycle)}` : ''}</div>
                   </div>
                 </div>
 
@@ -241,7 +261,7 @@ export default function Contracts() {
                   <div>
                     <div className="text-gray-400 mb-0.5">結束日期</div>
                     <div className={`font-medium ${isExpiringSoon ? 'text-orange-600' : 'text-gray-700'}`}>
-                      {new Date(c.endDate).toLocaleDateString('zh-TW')}
+                      {endLabel(c)}
                     </div>
                   </div>
                   <div>
@@ -253,6 +273,17 @@ export default function Contracts() {
                 {c.notes && (
                   <p className="text-xs text-gray-400 mb-3">備註：{c.notes}</p>
                 )}
+
+                {/* 附加資訊：固定費用、其他承租人、補貼、預繳餘額、解約 */}
+                {(c.fees?.length || c.coTenants?.length || (c.subsidy && c.subsidy.status !== 'NONE') || Number(c.creditBalance ?? 0) > 0 || c.terminatedAt) ? (
+                  <div className="flex flex-wrap gap-1.5 mb-2 text-xs">
+                    {c.fees?.length ? <span className="bg-gray-50 text-gray-600 rounded-lg px-2 py-1">每月另收 {c.fees.map((f) => `${f.name} ${money(f.amount)}${f.kind === 'PASS' ? '（代收）' : ''}`).join('、')}</span> : null}
+                    {c.coTenants?.length ? <span className="bg-gray-50 text-gray-600 rounded-lg px-2 py-1">其他承租人：{c.coTenants.map((t) => t.name).join('、')}</span> : null}
+                    {c.subsidy && c.subsidy.status !== 'NONE' && <span className="bg-purple-50 text-purple-700 rounded-lg px-2 py-1">租金補貼 {SUBSIDY_STATUS[c.subsidy.status]}{c.subsidy.amount ? ` ${money(c.subsidy.amount)}/月` : ''}</span>}
+                    {Number(c.creditBalance ?? 0) > 0 && <button onClick={() => setCreditModal(c)} className="bg-green-50 text-green-700 rounded-lg px-2 py-1 hover:bg-green-100">預繳餘額 {money(c.creditBalance)}</button>}
+                    {c.terminatedAt && <span className="bg-red-50 text-red-600 rounded-lg px-2 py-1">提前解約・退租日 {new Date(c.terminatedAt).toLocaleDateString('zh-TW')}{c.terminationNote ? `（${c.terminationNote}）` : ''}</span>}
+                  </div>
+                ) : null}
 
                 {/* Sign status */}
                 {(() => {
@@ -273,6 +304,12 @@ export default function Contracts() {
                     <RefreshCw className="w-3.5 h-3.5" />
                     已續約：{new Date(c.renewal.startDate).toLocaleDateString('zh-TW')} 起・NT${Number(c.renewal.monthlyRent).toLocaleString()}・{c.renewal.signedAt ? '租客已簽署' : '租客尚未簽署'}
                   </div>
+                ) : c.terminatedAt ? (
+                  c.status === 'ACTIVE' ? (
+                    <div className="flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 mb-2 w-fit bg-gray-50 text-gray-600">
+                      <DoorOpen className="w-3.5 h-3.5" />提前解約・退租點交已排入行事曆，退租日隔天轉為已終止
+                    </div>
+                  ) : null
                 ) : c.renewalStatus === 'DECLINED' ? (
                   <div className="flex items-center gap-1.5 text-xs rounded-lg px-2.5 py-1.5 mb-2 w-fit bg-gray-50 text-gray-600">
                     <DoorOpen className="w-3.5 h-3.5" />不續約・點交與刊登提醒已排入行事曆
@@ -375,26 +412,42 @@ export default function Contracts() {
                     >
                       <Wallet className="w-3 h-3" />辦理退押
                     </button>
-                    <button
-                      onClick={() => terminate(c.id)}
-                      className="text-xs px-3 py-1.5 border border-red-100 rounded-lg text-red-400 hover:bg-red-50 transition-colors"
-                    >
-                      終止合約
-                    </button>
+                    {!c.terminatedAt && !c.renewal && (
+                      <button
+                        onClick={() => setTerminateModal(c)}
+                        className="text-xs px-3 py-1.5 border border-red-100 rounded-lg text-red-400 hover:bg-red-50 transition-colors"
+                      >
+                        提前解約
+                      </button>
+                    )}
                     <div className="flex items-center gap-1 text-xs text-gray-400 ml-auto">
                       <Calendar className="w-3 h-3" />
-                      每月 {c.rentDueDay} 日繳租
+                      {(c.billingCycle ?? 1) > 1 ? `${cycleLabel(c.billingCycle)}・每期第一個月 ${c.rentDueDay} 日繳` : `每月 ${c.rentDueDay} 日繳租`}
                     </div>
                   </div>
                 )}
 
-                <div className="flex gap-2 mt-2">
+                <div className="flex gap-2 mt-2 flex-wrap">
                   <button
                     onClick={() => setEditContract(c)}
                     className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors flex items-center gap-1"
                   >
                     <Pencil className="w-3 h-3" />編輯
                   </button>
+                  <button onClick={() => setNotesModal(c)} className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors">
+                    備註紀錄{c.noteLog?.length ? `（${c.noteLog.length}）` : ''}
+                  </button>
+                  <button onClick={() => setCreditModal(c)} className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors">
+                    預繳餘額
+                  </button>
+                  <button onClick={() => setBackfillModal(c)} className="text-xs px-3 py-1.5 border border-gray-200 rounded-lg text-gray-600 hover:bg-gray-50 transition-colors" title="接手前已收過的租金一次記成已收">
+                    補登已繳
+                  </button>
+                  {c.status === 'EXPIRED' && !c.renewal && !c.terminatedAt && !busyUnits.has(c.unitId) && (
+                    <button onClick={() => toOpenEnded(c)} className="text-xs px-3 py-1.5 border border-blue-200 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors">
+                      轉不定期
+                    </button>
+                  )}
                   <button
                     onClick={() => removeContract(c)}
                     className="text-xs px-3 py-1.5 border border-red-100 rounded-lg text-red-400 hover:bg-red-50 transition-colors flex items-center gap-1"
@@ -489,6 +542,12 @@ export default function Contracts() {
           onSaved={() => { setBankModal(null); fetchAll(); }}
         />
       )}
+      {toast && <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] bg-gray-800 text-white text-sm px-4 py-2 rounded-xl shadow-lg max-w-[90vw]">{toast}</div>}
+      {terminateModal && <TerminateModal contract={terminateModal} onClose={() => setTerminateModal(null)} onDone={(m) => { setTerminateModal(null); flash(m); fetchAll(); }} />}
+      {creditModal && <CreditModal contract={creditModal} onClose={() => setCreditModal(null)} onChanged={fetchAll} />}
+      {notesModal && <NotesModal contract={notesModal} onClose={() => setNotesModal(null)} onChanged={fetchAll} />}
+      {backfillModal && <BackfillModal contract={backfillModal} onClose={() => setBackfillModal(null)} onDone={(m) => { setBackfillModal(null); flash(m); fetchAll(); }} />}
+      {openEndedPick && <OpenEndedModal list={convertible} onClose={() => setOpenEndedPick(false)} onDone={(m) => { setOpenEndedPick(false); flash(m); fetchAll(); }} />}
       {renewModal && <RenewModal contract={renewModal} onClose={() => setRenewModal(null)} onDone={fetchAll} />}
       {statementModal && <StatementModal contractId={statementModal.id} onClose={() => setStatementModal(null)} />}
 
@@ -499,9 +558,47 @@ export default function Contracts() {
   );
 }
 
+function OpenEndedModal({ list, onClose, onDone }: { list: Contract[]; onClose: () => void; onDone: (m: string) => void }) {
+  const [picked, setPicked] = useState<Set<string>>(new Set(list.map((c) => c.id)));
+  const [error, setError] = useState('');
+  async function submit() {
+    try {
+      const r = await api.post('/contracts-open-ended', { ids: [...picked] });
+      onDone(`已轉 ${r.data.converted} 份為不定期${r.data.errors.length ? `；${r.data.errors.join('、')}` : ''}`);
+    } catch (e) { setError(errMsg(e)); }
+  }
+  return (
+    <Modal title="已到期的租約要轉為不定期嗎？" onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <p className="text-xs text-gray-500">轉為不定期後，租約持續有效到任一方依法終止，繼續照月租收租（原到期日之後的帳單會補開）。沒勾的維持「已到期」。</p>
+        <div className="space-y-1 max-h-72 overflow-y-auto">
+          {list.map((c) => (
+            <label key={c.id} className="flex items-center gap-2 border border-gray-100 rounded-xl px-3 py-2">
+              <input type="checkbox" checked={picked.has(c.id)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(c.id); else n.delete(c.id); setPicked(n); }} />
+              <span className="flex-1">{c.unit?.property?.name} {c.unit?.unitNumber}・{c.tenant?.name}</span>
+              <span className="text-xs text-gray-400">到期 {new Date(c.endDate).toLocaleDateString('zh-TW')}</span>
+            </label>
+          ))}
+        </div>
+        {error && <div className="text-red-500">{error}</div>}
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} className="btn-secondary flex-1">暫不轉換</button>
+          <button type="button" onClick={submit} disabled={!picked.size} className="btn-primary flex-1 disabled:opacity-50">轉換 {picked.size} 份</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+type UnitOption = Unit & { propertyName: string; feeSettings: Record<string, FeeSetting> | null };
+const kindFor = (settings: Record<string, FeeSetting> | null | undefined, name: string): ContractFee['kind'] => {
+  const s = settings?.[name];
+  return s && s.bearer === 'TENANT' && s.collect === 'LANDLORD' && s.billing === 'ACTUAL' ? 'PASS' : 'INCOME';
+};
+
 function AddContractModal({ contract, units, tenants, onClose, onSaved }: {
   contract?: Contract;
-  units: Array<Unit & { propertyName: string }>;
+  units: UnitOption[];
   tenants: Tenant[];
   onClose: () => void;
   onSaved: () => void;
@@ -511,29 +608,59 @@ function AddContractModal({ contract, units, tenants, onClose, onSaved }: {
     unitId: contract?.unitId ?? '',
     tenantId: contract?.tenantId ?? '',
     startDate: day(contract?.startDate) || new Date().toISOString().split('T')[0],
-    endDate: day(contract?.endDate),
+    endDate: contract?.openEnded ? '' : day(contract?.endDate),
+    openEnded: contract?.openEnded ?? false,
     monthlyRent: contract ? String(contract.monthlyRent) : '',
     depositAmount: contract ? String(contract.depositAmount ?? '') : '',
     rentDueDay: String(contract?.rentDueDay ?? 5),
+    billingCycle: String(contract?.billingCycle ?? 1),
     notes: contract?.notes ?? '',
   });
+  const [fees, setFees] = useState<ContractFee[]>(contract?.fees ?? []);
+  const [coTenants, setCoTenants] = useState<CoTenant[]>(contract?.coTenants ?? []);
+  const [subsidy, setSubsidy] = useState<Subsidy>(contract?.subsidy ?? emptySubsidy());
+  const [more, setMore] = useState(!!(contract?.coTenants?.length || (contract?.subsidy && contract.subsidy.status !== 'NONE')));
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // 換房間：帶入房間的月租、押金、預設費用（費用分類照物業的費用負擔設定）
+  function pickUnit(id: string) {
+    const u = units.find((x) => x.id === id);
+    setForm({ ...form, unitId: id, monthlyRent: u ? String(Number(u.monthlyRent)) : form.monthlyRent, depositAmount: u?.deposit != null ? String(Number(u.deposit)) : form.depositAmount });
+    if (u) setFees((u.feeDefaults ?? []).map((f) => ({ name: f.name, amount: f.amount, kind: kindFor(u.feeSettings, f.name) })));
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (contract) {
-      const { unitId: _u, tenantId: _t, ...rest } = form;
-      await api.put(`/contracts/${contract.id}`, rest);
-    } else {
-      await api.post('/contracts', form);
-    }
-    onSaved();
+    setError('');
+    const payload = {
+      ...form,
+      endDate: form.openEnded ? undefined : form.endDate,
+      billingCycle: Number(form.billingCycle),
+      fees: fees.filter((f) => f.name || f.amount),
+      coTenants: coTenants.filter((t) => t.name || t.phone),
+      subsidy: subsidy.status === 'NONE' && !subsidy.amount && !subsidy.note ? null : subsidy,
+    };
+    setSaving(true);
+    try {
+      if (contract) {
+        const { unitId: _u, tenantId: _t, ...rest } = payload;
+        const r = await api.put(`/contracts/${contract.id}`, rest);
+        const rb = r.data.rebuilt;
+        if (rb && (rb.removed || rb.created)) alert(`帳單已照新條件重新產生：重開 ${rb.created} 張${rb.kept ? `，已收過錢或有電費的 ${rb.kept} 張保留不動` : ''}。`);
+      } else {
+        await api.post('/contracts', payload);
+      }
+      onSaved();
+    } catch (err) { setError(errMsg(err)); } finally { setSaving(false); }
   }
 
-  const selectedUnit = units.find((u) => u.id === form.unitId);
+  const perPeriod = (Number(form.monthlyRent) || 0) + fees.reduce((s, f) => s + (Number(f.amount) || 0), 0);
+  const cycle = Number(form.billingCycle);
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-end md:items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl p-5 w-full max-w-sm max-h-[90vh] overflow-y-auto">
+      <div className="bg-white rounded-2xl p-5 w-full max-w-md max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-bold text-lg">{contract ? '編輯合約' : '新增合約'}</h3>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
@@ -547,15 +674,7 @@ function AddContractModal({ contract, units, tenants, onClose, onSaved }: {
           ) : (<>
           <div>
             <label className="block text-sm font-medium mb-1">房間 <span className="text-red-400">*</span></label>
-            <select
-              className="input"
-              value={form.unitId}
-              onChange={(e) => {
-                const u = units.find((u) => u.id === e.target.value);
-                setForm({ ...form, unitId: e.target.value, monthlyRent: u ? String(u.monthlyRent) : form.monthlyRent });
-              }}
-              required
-            >
+            <select className="input" value={form.unitId} onChange={(e) => pickUnit(e.target.value)} required>
               <option value="">請選擇房間</option>
               {units.map((u) => (
                 <option key={u.id} value={u.id}>{u.propertyName} — {u.unitNumber} (NT${Number(u.monthlyRent).toLocaleString()})</option>
@@ -576,10 +695,16 @@ function AddContractModal({ contract, units, tenants, onClose, onSaved }: {
               <input type="date" className="input" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} required />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">結束日期 <span className="text-red-400">*</span></label>
-              <input type="date" className="input" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required />
+              <label className="block text-sm font-medium mb-1">結束日期 {!form.openEnded && <span className="text-red-400">*</span>}</label>
+              {form.openEnded
+                ? <div className="input bg-gray-50 text-gray-400">不定期</div>
+                : <input type="date" className="input" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} required />}
             </div>
           </div>
+          <label className="flex items-center gap-2 text-sm text-gray-600 -mt-1">
+            <input type="checkbox" checked={form.openEnded} onChange={(e) => setForm({ ...form, openEnded: e.target.checked })} />
+            不定期租約（只設開始日，沒有固定終止日）
+          </label>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="block text-sm font-medium mb-1">月租金 <span className="text-red-400">*</span></label>
@@ -590,17 +715,49 @@ function AddContractModal({ contract, units, tenants, onClose, onSaved }: {
               <input type="number" className="input" value={form.depositAmount} onChange={(e) => setForm({ ...form, depositAmount: e.target.value })} placeholder="0" />
             </div>
           </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">每月繳租日</label>
-            <input type="number" min="1" max="31" className="input" value={form.rentDueDay} onChange={(e) => setForm({ ...form, rentDueDay: e.target.value })} />
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-sm font-medium mb-1">繳費週期</label>
+              <select className="input" value={form.billingCycle} onChange={(e) => setForm({ ...form, billingCycle: e.target.value })}>
+                {CYCLES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">{cycle > 1 ? '每期繳租日' : '每月繳租日'}</label>
+              <input type="number" min="1" max="31" className="input" value={form.rentDueDay} onChange={(e) => setForm({ ...form, rentDueDay: e.target.value })} />
+            </div>
           </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">每月固定費用 <span className="text-xs text-gray-400 font-normal">（管理費、網路費…，跟租金一起開帳單）</span></label>
+            <FeesEditor value={fees} onChange={setFees} />
+          </div>
+          {perPeriod > 0 && (
+            <div className="text-xs text-gray-500 bg-warm rounded-xl px-3 py-2">
+              每期帳單 {money(perPeriod * cycle)}{cycle > 1 ? `（${money(perPeriod)} × ${cycle} 個月）` : ''}，每{cycle > 1 ? '期第一個月' : '月'} {form.rentDueDay} 日繳
+            </div>
+          )}
+          <button type="button" onClick={() => setMore(!more)} className="text-xs text-brand hover:underline">{more ? '收起' : '＋ 其他承租人、租金補貼'}</button>
+          {more && (
+            <>
+              <div>
+                <label className="block text-sm font-medium mb-1">其他承租人</label>
+                <CoTenantsEditor value={coTenants} onChange={setCoTenants} />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">租金補貼</label>
+                <SubsidyEditor value={subsidy} onChange={setSubsidy} />
+              </div>
+            </>
+          )}
           <div>
             <label className="block text-sm font-medium mb-1">備註</label>
             <textarea className="input" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} placeholder="選填" />
           </div>
+          {contract && <p className="text-xs text-gray-400">改起租日、繳租日、租金、費用或繳費週期時，還沒收過錢的帳單會照新條件重新產生；已收款的帳單不會動。</p>}
+          {error && <div className="text-sm text-red-500">{error}</div>}
           <div className="flex gap-2 pt-1">
             <button type="button" onClick={onClose} className="btn-secondary flex-1">取消</button>
-            <button type="submit" className="btn-primary flex-1">{contract ? '儲存' : '新增合約'}</button>
+            <button type="submit" disabled={saving} className="btn-primary flex-1 disabled:opacity-50">{saving ? '儲存中…' : contract ? '儲存' : '新增合約'}</button>
           </div>
         </form>
       </div>

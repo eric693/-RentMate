@@ -255,7 +255,7 @@ export async function checkContractCompliance(contract: {
           role: 'user',
           content: `月租金：NT$${contract.monthlyRent.toLocaleString()}
 押金：NT$${contract.depositAmount.toLocaleString()}（${(contract.depositAmount / Math.max(contract.monthlyRent, 1)).toFixed(1)} 個月）
-租期：${contract.startDate.toISOString().split('T')[0]} ~ ${contract.endDate.toISOString().split('T')[0]}
+租期：${contract.startDate.toISOString().split('T')[0]} ~ ${contract.endDate.getUTCFullYear() >= 2099 ? '不定期' : contract.endDate.toISOString().split('T')[0]}
 繳租日：每月 ${contract.rentDueDay} 日
 特約條款／備註：${notes || '（無）'}`,
         },

@@ -96,21 +96,9 @@ async function generateRentRecords(userId) {
             unit: { property: { userId } },
         },
     });
-    for (const contract of contracts) {
-        const dueDate = (0, dates_1.rentDueDate)(year, month, contract.rentDueDay);
-        await app_1.prisma.rentRecord.upsert({
-            where: { contractId_year_month: { contractId: contract.id, year, month } },
-            update: {},
-            create: {
-                contractId: contract.id,
-                year,
-                month,
-                dueDate,
-                amount: contract.monthlyRent,
-                status: 'PENDING',
-            },
-        });
-    }
+    const { generateCurrentPeriod } = await Promise.resolve().then(() => __importStar(require('./rentService')));
+    for (const contract of contracts)
+        await generateCurrentPeriod(contract, now);
     return { generated: contracts.length };
 }
 /** 把該房東名下已過期未繳的租金標記為逾期。逾期催繳與彙整都依賴這個狀態。 */

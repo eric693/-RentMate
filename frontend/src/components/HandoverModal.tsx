@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X, Plus, Camera, Send, CheckCircle2, Trash2, ClipboardCheck } from 'lucide-react';
 import api from '../api/client';
-import { Contract } from '../types';
+import { Contract, Equipment } from '../types';
 
 interface Item {
   id: string;
@@ -71,6 +71,7 @@ export default function HandoverModal({ contract, onClose }: { contract: Contrac
 
         {creating ? (
           <CreateForm
+            equipment={contract.unit?.equipment ?? []}
             contractId={contract.id}
             onCancel={() => setCreating(false)}
             onSaved={() => { setCreating(false); fetchData(); }}
@@ -110,7 +111,7 @@ export default function HandoverModal({ contract, onClose }: { contract: Contrac
                             {it.photos?.length > 0 && (
                               <div className="flex gap-1 mt-1.5 flex-wrap">
                                 {it.photos.map((p, i) => (
-                                  <img key={i} src={p} alt="" className="w-12 h-12 object-cover rounded-md border border-gray-200" />
+                                  <img key={i} src={p.startsWith('/uploads/') ? `/api${p}` : p} alt="" className="w-12 h-12 object-cover rounded-md border border-gray-200" />
                                 ))}
                               </div>
                             )}
@@ -146,12 +147,25 @@ export default function HandoverModal({ contract, onClose }: { contract: Contrac
   );
 }
 
-function CreateForm({ contractId, onCancel, onSaved }: { contractId: string; onCancel: () => void; onSaved: () => void }) {
+const COND: Record<string, Item['condition']> = { 正常: 'GOOD', 堪用: 'WORN', 需維修: 'DAMAGED' };
+
+function CreateForm({ contractId, equipment, onCancel, onSaved }: { contractId: string; equipment: Equipment[]; onCancel: () => void; onSaved: () => void }) {
   const [type, setType] = useState<'MOVE_IN' | 'MOVE_OUT'>('MOVE_IN');
   const [items, setItems] = useState<Item[]>([{ id: crypto.randomUUID(), area: '', description: '', condition: 'GOOD', photos: [] }]);
   const [meter, setMeter] = useState({ electricity: '', water: '', gas: '' });
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // 房間的設備清單 → 點交項目（照片留給這次點交現場拍）
+  function fromEquipment() {
+    const have = new Set(items.map((it) => it.area));
+    const add = equipment.filter((e) => !have.has(e.name)).map((e): Item => ({
+      id: crypto.randomUUID(), area: e.name,
+      description: [e.category, e.qty !== 1 ? `數量 ${e.qty}` : '', e.note].filter(Boolean).join('・'),
+      condition: COND[e.condition] ?? 'GOOD', photos: [],
+    }));
+    setItems((arr) => [...arr.filter((it) => it.area || it.description || it.photos.length), ...add]);
+  }
 
   function updateItem(id: string, patch: Partial<Item>) {
     setItems((arr) => arr.map((it) => (it.id === id ? { ...it, ...patch } : it)));
@@ -195,7 +209,12 @@ function CreateForm({ contractId, onCancel, onSaved }: { contractId: string; onC
       </div>
 
       <div className="space-y-2">
-        <label className="block text-sm font-medium">點交項目</label>
+        <div className="flex items-center justify-between">
+          <label className="block text-sm font-medium">點交項目</label>
+          {equipment.length > 0 && (
+            <button type="button" onClick={fromEquipment} className="text-xs text-brand hover:underline">從房間設備清單帶入（{equipment.length} 項）</button>
+          )}
+        </div>
         {items.map((it) => (
           <div key={it.id} className="border border-gray-100 rounded-xl p-3 space-y-2">
             <div className="grid grid-cols-2 gap-2">
@@ -211,7 +230,7 @@ function CreateForm({ contractId, onCancel, onSaved }: { contractId: string; onC
               <input type="number" className="input text-sm" placeholder="扣押金金額（選填）" value={it.deductAmount ?? ''} onChange={(e) => updateItem(it.id, { deductAmount: e.target.value ? Number(e.target.value) : undefined })} />
             )}
             <div className="flex items-center gap-2 flex-wrap">
-              {it.photos.map((p, i) => <img key={i} src={p} alt="" className="w-12 h-12 object-cover rounded-md border border-gray-200" />)}
+              {it.photos.map((p, i) => <img key={i} src={p.startsWith('/uploads/') ? `/api${p}` : p} alt="" className="w-12 h-12 object-cover rounded-md border border-gray-200" />)}
               <label className="w-12 h-12 rounded-md border border-dashed border-gray-300 flex items-center justify-center cursor-pointer text-gray-400 hover:border-brand">
                 <Camera className="w-4 h-4" />
                 <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => addPhotos(it.id, e.target.files)} />

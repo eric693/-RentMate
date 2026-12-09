@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../app';
+import { periodLabel } from '../rentService';
 import { seal, open, mask } from '../secretBox';
 import { sendTenantMessages } from '../lineService';
 import {
@@ -170,15 +171,18 @@ async function recordItems(r: RecordWithCtx, from: number, to: number): Promise<
   const total = Math.round(Number(r.amount));
   const elecRows = await prisma.meterReading.findMany({ where: { rentRecordId: r.id, status: 'CONFIRMED' }, select: { amount: true } });
   const elec = Math.round(elecRows.reduce((s, x) => s + Number(x.amount ?? 0), 0));
-  const rent = Math.min(Math.round(Number(r.contract.monthlyRent)), total);
-  const elecPart = Math.min(elec, Math.max(0, total - rent));
-  const other = Math.max(0, total - rent - elecPart);
-  const label = `${r.year}/${p2(r.month)}`;
-  const segs: [string, number][] = [
-    [`${label} 租金`, rent],
-    [`${label} 電費`, elecPart],
-    [`${label} ${r.notes?.includes('水') ? '水電及其他費用' : '其他費用'}`, other],
-  ];
+  const label = periodLabel(r);
+  // 新帳單有明細（租金＋各項固定費用）；舊帳單沒有就當作只有月租
+  const sched: [string, number][] = Array.isArray(r.items) && r.items.length
+    ? (r.items as any[]).map((i) => [`${label} ${String(i?.name ?? '費用')}`, Math.round(Number(i?.amount ?? 0))] as [string, number])
+    : [[`${label} 租金`, Math.round(Number(r.contract.monthlyRent)) * (r.months || 1)]];
+  const segs: [string, number][] = [];
+  let left = total;
+  for (const [n, a] of sched) { const v = Math.min(Math.max(0, a), left); segs.push([n, v]); left -= v; }
+  const elecPart = Math.min(elec, left);
+  const other = Math.max(0, left - elecPart);
+  segs.push([`${label} 電費`, elecPart]);
+  segs.push([`${label} ${r.notes?.includes('水') ? '水電及其他費用' : '其他費用'}`, other]);
   // 收款超過帳單金額（預繳）也照收到的錢開
   if (to > total) segs.push([`${label} 預收款`, to - total]);
   const items: Item[] = [];

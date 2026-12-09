@@ -1,3 +1,4 @@
+import { passThroughOf } from '../services/rentService';
 import { Response } from 'express';
 import * as XLSX from 'xlsx';
 import { AuthRequest } from '../middleware/auth';
@@ -63,7 +64,11 @@ export async function taxPrecheck(req: AuthRequest, res: Response) {
     const cStart = c.startDate > startDate ? c.startDate : startDate;
     const cEnd = c.endDate < endDate ? c.endDate : endDate;
     if (cStart <= cEnd && c.status !== 'TERMINATED') {
-      const present = new Set(c.rentRecords.map((r) => `${r.year}-${r.month}`));
+      // 季繳、年繳的一張帳單涵蓋好幾個月
+      const present = new Set(c.rentRecords.flatMap((r) => Array.from({ length: r.months || 1 }, (_, i) => {
+        const idx = r.year * 12 + r.month - 1 + i;
+        return `${Math.floor(idx / 12)}-${(idx % 12) + 1}`;
+      })));
       const cur = new Date(cStart.getFullYear(), cStart.getMonth(), 1);
       const last = new Date(cEnd.getFullYear(), cEnd.getMonth(), 1);
       while (cur <= last) {
@@ -126,9 +131,11 @@ export async function exportTaxReport(req: AuthRequest, res: Response) {
     PAID: '已收', PENDING: '待收', OVERDUE: '逾期', PARTIAL: '部分收款',
   };
 
-  function paidAmount(record: { status: string; paidAmount: any; amount: any }): number {
-    if (record.status === 'PAID') return record.paidAmount ? Number(record.paidAmount) : Number(record.amount);
-    if (record.status === 'PARTIAL' && record.paidAmount) return Number(record.paidAmount);
+  // 租賃所得不含代收代付（房東代收、照帳單實報實銷的水費、管理費等）
+  function paidAmount(record: { status: string; paidAmount: any; amount: any; items?: any }): number {
+    const pass = passThroughOf({ items: record.items ?? null, amount: record.amount, paidAmount: record.paidAmount, status: record.status }).collected;
+    if (record.status === 'PAID') return (record.paidAmount ? Number(record.paidAmount) : Number(record.amount)) - pass;
+    if (record.status === 'PARTIAL' && record.paidAmount) return Number(record.paidAmount) - pass;
     return 0;
   }
 
@@ -241,7 +248,7 @@ export async function exportTaxReport(req: AuthRequest, res: Response) {
   const CHARITY_EXEMPT_PER_MONTH = 15000;
   const s4: any[][] = [
     [`${year} 年度公益出租人節稅試算（參考）`], [],
-    ['房產', '房間', '年租金收入', '免稅額（每月上限1.5萬）', '應稅收入', '淨所得（43%費用扣除後）'],
+    ['房產', '房間', '年租金收入', '免稅額（每月上限1.5萬）', '應稅收入', '淨所得（43%費用扣除後）', '租金補貼（租約登記）'],
   ];
 
   let charityIncome = 0;
@@ -252,9 +259,16 @@ export async function exportTaxReport(req: AuthRequest, res: Response) {
       const byMonth = new Map<string, number>();
       for (const c of u.contracts)
         for (const r of c.rentRecords) {
-          const key = `${r.year}-${r.month}`;
-          byMonth.set(key, (byMonth.get(key) ?? 0) + paidAmount(r));
+          // 多月帳單平均攤到每個月，才不會整季只算一個月的免稅額
+          const n = r.months || 1;
+          for (let i = 0; i < n; i++) {
+            const idx = r.year * 12 + r.month - 1 + i;
+            const key = `${Math.floor(idx / 12)}-${(idx % 12) + 1}`;
+            byMonth.set(key, (byMonth.get(key) ?? 0) + paidAmount(r) / n);
+          }
         }
+      const sub = u.contracts.map((c) => c.subsidy as any).find((x) => x && x.status && x.status !== 'NONE');
+      const subText = sub ? `${({ APPLYING: '申請中', APPROVED: '已核定', REJECTED: '未通過', ENDED: '已結束' } as Record<string, string>)[sub.status] ?? ''}${sub.amount ? ` 每月 ${sub.amount}` : ''}${sub.disclose ? '・同意揭露' : ''}` : '';
       if (byMonth.size === 0) continue;
       let income = 0;
       let exempt = 0;
@@ -263,10 +277,12 @@ export async function exportTaxReport(req: AuthRequest, res: Response) {
         exempt += Math.min(v, CHARITY_EXEMPT_PER_MONTH);
       }
       if (income === 0) continue;
+      income = Math.round(income);
+      exempt = Math.round(exempt);
       charityIncome += income;
       charityExempt += exempt;
       const taxable = income - exempt;
-      s4.push([p.name, u.unitNumber, income, exempt, taxable, Math.round(taxable * 0.57)]);
+      s4.push([p.name, u.unitNumber, income, exempt, taxable, Math.round(taxable * 0.57), subText]);
     }
   }
 

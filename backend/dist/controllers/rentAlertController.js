@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.getTodayRentAlerts = getTodayRentAlerts;
 exports.getRentUtilityStats = getRentUtilityStats;
 exports.getDormRecords = getDormRecords;
+const rentService_1 = require("../services/rentService");
 const contractChain_1 = require("../services/contractChain");
 const app_1 = require("../app");
 const prepaidService_1 = require("../services/prepaidService");
@@ -66,9 +67,18 @@ async function getTodayRentAlerts(req, res) {
         },
     });
     const recordOf = (c, year, month) => c.rentRecords.find((r) => r.year === year && r.month === month);
+    // 季繳、年繳：只有每期第一個月要繳，其他月份已含在那一期
+    const midPeriod = (c, year, month) => {
+        if ((c.billingCycle ?? 1) <= 1)
+            return false;
+        const p = (0, rentService_1.periodContaining)(c, year, month);
+        return !!p && (p.year !== year || p.month !== month);
+    };
     const dueToday = [];
     for (const c of contracts) {
         if (effectiveDueDay(c.rentDueDay, today.year, today.month) !== today.day)
+            continue;
+        if (midPeriod(c, today.year, today.month))
             continue;
         const record = recordOf(c, today.year, today.month);
         if (record?.status === 'PAID')
@@ -109,6 +119,7 @@ async function getTodayRentAlerts(req, res) {
     }));
     // 本月各房間繳租日一覽（供「每間房的繳租日」清單）
     const schedule = contracts
+        .filter((c) => !midPeriod(c, today.year, today.month))
         .map((c) => {
         const record = recordOf(c, today.year, today.month);
         return {
@@ -130,6 +141,8 @@ async function getTodayRentAlerts(req, res) {
             if (effectiveDueDay(c.rentDueDay, d.year, d.month) !== d.day)
                 continue;
             if (new Date(`${fmt(d)}T00:00:00+08:00`) > c.endDate)
+                continue;
+            if (midPeriod(c, d.year, d.month))
                 continue;
             const record = recordOf(c, d.year, d.month);
             if (record?.status === 'PAID')

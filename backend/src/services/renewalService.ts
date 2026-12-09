@@ -2,7 +2,7 @@ import { prisma } from '../app';
 import { sendLandlordMessages, sendLandlordMessage, sendTenantMessage, sendTenantMessages } from './lineService';
 import { card, flex, row, txt, pbButton, uriButton } from './lineFlex';
 import { issueSignInvite } from '../controllers/contractController';
-import { generateMonthlyRentRecords } from './rentService';
+import { generateMonthlyRentRecords, baseAmountOf } from './rentService';
 import { isOn } from './automation';
 
 // 續約自動化
@@ -124,6 +124,7 @@ export async function renewContract(
   if (!c) return { ok: false, error: '找不到合約' };
   if (c.renewal) return { ok: false, error: '這份合約已經續約過了' };
   if (c.status === 'TERMINATED' || c.status === 'PENDING') return { ok: false, error: '這份合約無法續約' };
+  if (c.openEnded) return { ok: false, error: '不定期租約沒有到期日，不需要續約' };
   const rent = o.monthlyRent != null ? Math.round(Number(o.monthlyRent)) : Number(c.monthlyRent);
   if (!(rent > 0) || rent > 10_000_000) return { ok: false, error: '租金金額不正確' };
   const months = o.months != null ? Number(o.months) : undefined;
@@ -154,6 +155,10 @@ export async function renewContract(
         documentBody: c.documentBody,
         documentUpdatedAt: c.documentBody ? new Date() : null,
         renewedFromId: c.id,
+        billingCycle: c.billingCycle,
+        fees: (c.fees ?? undefined) as any,
+        coTenants: (c.coTenants ?? undefined) as any,
+        subsidy: (c.subsidy ?? undefined) as any,
       },
     });
     await tx.contract.update({ where: { id: c.id }, data: { renewalStatus: 'RENEWED', ...(startsNow && c.status === 'ACTIVE' ? { status: 'EXPIRED' } : {}) } });
@@ -212,7 +217,7 @@ export async function declineRenewal(ownerId: string, contractId: string, notify
 /** 每天：到期前 60 天內、還沒決定的合約 → LINE 問房東 */
 export async function askRenewals(now = new Date()) {
   const list = await prisma.contract.findMany({
-    where: { status: 'ACTIVE', renewalStatus: null, renewal: null, endDate: { gte: now, lte: new Date(now.getTime() + 60 * DAY) } },
+    where: { status: 'ACTIVE', renewalStatus: null, renewal: null, terminatedAt: null, endDate: { gte: now, lte: new Date(now.getTime() + 60 * DAY) } },
     include: { tenant: true, unit: { include: { property: true } }, renewal: true },
   });
   let sent = 0;
@@ -247,7 +252,7 @@ async function activateOne(id: string, notify = true) {
     const dup = oldBill && await prisma.rentRecord.findFirst({ where: { contractId: id, year: y, month: m, status: { in: ['PENDING', 'OVERDUE'] }, paidAmount: null } });
     if (oldBill && dup) {
       // 新約這張已經併了電費等額外費用 → 移到舊約那張，不要跟著刪掉
-      const extra = Number(dup.amount) - Number(n.monthlyRent);
+      const extra = Number(dup.amount) - baseAmountOf(dup, n);
       if (extra > 0) {
         await prisma.rentRecord.update({
           where: { id: oldBill.id },
@@ -295,10 +300,10 @@ export async function expireEndedContracts(now = new Date()) {
   const { startOfTodayTaipei } = await import('../utils/dates');
   const list = await prisma.contract.findMany({
     where: { status: 'ACTIVE', endDate: { lt: startOfTodayTaipei(now) } },
-    select: { id: true, unitId: true },
+    select: { id: true, unitId: true, terminatedAt: true },
   });
   for (const c of list) {
-    await prisma.contract.update({ where: { id: c.id }, data: { status: 'EXPIRED' } });
+    await prisma.contract.update({ where: { id: c.id }, data: { status: c.terminatedAt ? 'TERMINATED' : 'EXPIRED' } });
     await syncUnitStatus(c.unitId);
   }
   return { expired: list.length };

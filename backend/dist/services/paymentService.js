@@ -162,6 +162,8 @@ async function reconcilePayment(np, opts = {}) {
         await (0, lineService_1.sendLandlordMessage)(contract.unit.property.userId, `已收到租金入帳\n\n${propName} ${unitNum} ${contract.tenant.name}\n金額：${amountStr}\n${target.year} 年 ${target.month} 月租金${fullyPaid ? '已全額銷帳' : `部分繳納（已繳 NT$${totalPaid.toLocaleString()} / 應繳 NT$${expected.toLocaleString()}）`}`);
     const { sendRentReceipt } = await Promise.resolve().then(() => __importStar(require('./receiptService')));
     await sendRentReceipt(target.id, np.amount, np.paidAt);
+    const { settleOverpayment } = await Promise.resolve().then(() => __importStar(require('./rentService')));
+    await settleOverpayment(target.id).catch((e) => console.error('[credit] settle', e));
     return {
         status: fullyPaid ? 'MATCHED' : 'PARTIAL',
         paymentId: payment.id,
@@ -274,6 +276,8 @@ async function manualMatch(paymentId, rentRecordId, userId) {
     ]);
     const { sendRentReceipt } = await Promise.resolve().then(() => __importStar(require('./receiptService')));
     await sendRentReceipt(rentRecordId, Number(payment.amount), payment.paidAt).catch(() => false);
+    const { settleOverpayment } = await Promise.resolve().then(() => __importStar(require('./rentService')));
+    await settleOverpayment(rentRecordId).catch((e) => console.error('[credit] settle', e));
     return {
         status: fullyPaid ? 'MATCHED' : 'PARTIAL',
         paymentId,

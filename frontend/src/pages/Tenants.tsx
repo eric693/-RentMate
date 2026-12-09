@@ -85,7 +85,7 @@ export default function Tenants() {
     })
     .filter((t) => {
       if (!search) return true;
-      return t.name.includes(search) || t.phone.includes(search) || (t.email ?? '').includes(search);
+      return t.name.includes(search) || t.phone.includes(search) || (t.email ?? '').includes(search) || (t.companyName ?? '').includes(search);
     });
 
   const filterCounts = {
@@ -173,6 +173,9 @@ export default function Tenants() {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-gray-800">{tenant.name}</span>
+                        {tenant.tenantType === 'COMPANY' && tenant.companyName && (
+                          <span className="text-xs bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded-full">{tenant.companyName}</span>
+                        )}
                         {tenant.lineUserId && (
                           <span className="flex items-center gap-0.5 text-xs bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full">
                             <CheckCircle2 className="w-3 h-3" />LINE
@@ -190,6 +193,8 @@ export default function Tenants() {
                       </div>
                       <div className="flex items-center gap-1 text-xs text-gray-400 mt-0.5">
                         <Phone className="w-3 h-3" />{tenant.phone}
+                        {tenant.birthday && <span className="ml-1">・生日 {tenant.birthday.slice(5, 10).replace('-', '/')}</span>}
+                        {tenant.emergencyContact && <span className="ml-1">・緊急聯絡 {tenant.emergencyContact}{tenant.emergencyPhone ? ` ${tenant.emergencyPhone}` : ''}</span>}
                       </div>
                     </div>
                   </div>
@@ -336,51 +341,76 @@ function TenantModal({ tenant, onClose, onSaved }: {
 }) {
   const isEdit = !!tenant;
   const [form, setForm] = useState({
+    tenantType: tenant?.tenantType ?? 'PERSON',
     name: tenant?.name ?? '',
     phone: tenant?.phone ?? '',
     email: tenant?.email ?? '',
     idNumber: tenant?.idNumber ?? '',
+    companyName: tenant?.companyName ?? '',
+    companyTaxId: tenant?.companyTaxId ?? '',
+    birthday: tenant?.birthday ? tenant.birthday.slice(0, 10) : '',
+    registeredAddress: tenant?.registeredAddress ?? '',
+    mailingAddress: tenant?.mailingAddress ?? '',
     emergencyContact: tenant?.emergencyContact ?? '',
+    emergencyPhone: tenant?.emergencyPhone ?? '',
   });
+  const [error, setError] = useState('');
+  const company = form.tenantType === 'COMPANY';
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (isEdit) {
-      await api.put(`/tenants/${tenant!.id}`, form);
-    } else {
-      await api.post('/tenants', form);
+    setError('');
+    try {
+      if (isEdit) await api.put(`/tenants/${tenant!.id}`, form);
+      else await api.post('/tenants', form);
+      onSaved();
+    } catch (err: any) {
+      setError(err?.response?.data?.error ?? '儲存失敗，請稍後再試');
     }
-    onSaved();
   }
+  const field = (k: keyof typeof form, label: React.ReactNode, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <div>
+      <label className="block text-sm font-medium mb-1">{label}</label>
+      <input className="input" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} {...props} />
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-end md:items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl p-5 w-full max-w-sm max-h-[90vh] overflow-y-auto">
+      <div className="bg-white rounded-2xl p-5 w-full max-w-md max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-bold text-lg">{isEdit ? '編輯租客' : '新增租客'}</h3>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="w-5 h-5" /></button>
         </div>
         <form onSubmit={handleSubmit} className="space-y-3">
-          <div>
-            <label className="block text-sm font-medium mb-1">姓名 <span className="text-red-400">*</span></label>
-            <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <div className="grid grid-cols-2 gap-1 bg-gray-100 rounded-xl p-1">
+            {([['PERSON', '個人'], ['COMPANY', '公司／機構']] as const).map(([k, l]) => (
+              <button key={k} type="button" onClick={() => setForm({ ...form, tenantType: k })} className={`py-1.5 rounded-lg text-sm ${form.tenantType === k ? 'bg-white shadow-sm font-medium' : 'text-gray-500'}`}>{l}</button>
+            ))}
           </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">電話 <span className="text-red-400">*</span></label>
-            <input className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} required />
+          {company && (
+            <div className="grid grid-cols-2 gap-2">
+              {field('companyName', <>公司／機構名稱 <span className="text-red-400">*</span></>, { required: true })}
+              {field('companyTaxId', '統一編號', { inputMode: 'numeric', maxLength: 8 })}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            {field('name', <>{company ? '代表人／聯絡人' : '姓名'} <span className="text-red-400">*</span></>, { required: true })}
+            {field('phone', <>電話 <span className="text-red-400">*</span></>, { required: true })}
           </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Email</label>
-            <input type="email" className="input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          <div className="grid grid-cols-2 gap-2">
+            {field('idNumber', '身分證字號')}
+            {field('birthday', '生日', { type: 'date' })}
           </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">身分證號</label>
-            <input className="input" value={form.idNumber} onChange={(e) => setForm({ ...form, idNumber: e.target.value })} />
+          {field('email', 'Email', { type: 'email' })}
+          {field('registeredAddress', company ? '登記地址' : '戶籍地址')}
+          {field('mailingAddress', '通訊地址', { placeholder: '同戶籍地址可不填' })}
+          <div className="grid grid-cols-2 gap-2">
+            {field('emergencyContact', '緊急聯絡人', { placeholder: '姓名／關係' })}
+            {field('emergencyPhone', '緊急聯絡電話')}
           </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">緊急聯絡人</label>
-            <input className="input" value={form.emergencyContact} onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })} placeholder="姓名 / 關係 / 電話" />
-          </div>
+          <p className="text-xs text-gray-400">地址、身分證字號會帶入租約書的承租人欄位。</p>
+          {error && <div className="text-sm text-red-500">{error}</div>}
           <div className="flex gap-2 pt-1">
             <button type="button" onClick={onClose} className="btn-secondary flex-1">取消</button>
             <button type="submit" className="btn-primary flex-1">{isEdit ? '儲存' : '新增'}</button>
