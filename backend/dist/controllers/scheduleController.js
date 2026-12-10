@@ -23,7 +23,7 @@ async function listSchedule(req, res) {
         return;
     }
     const own = { unit: { property: { userId } } };
-    const [events, rents, contracts, listings, repairs, units, tenants] = await Promise.all([
+    const [events, rents, contracts, listings, repairs, units, tenants, tasks] = await Promise.all([
         app_1.prisma.calendarEvent.findMany({ where: { userId, startAt: { gte: from, lt: to } }, orderBy: { startAt: 'asc' } }),
         app_1.prisma.rentRecord.findMany({
             where: { dueDate: { gte: from, lt: to }, contract: own },
@@ -34,6 +34,7 @@ async function listSchedule(req, res) {
         app_1.prisma.maintenanceRequest.findMany({ where: { status: { in: ['PENDING', 'IN_PROGRESS'] }, reportedAt: { gte: from, lt: to }, ...own }, include: { unit: { include: { property: true } } } }),
         app_1.prisma.unit.findMany({ where: { property: { userId } }, include: { property: true } }),
         app_1.prisma.tenant.findMany({ where: { userId }, select: { id: true, name: true } }),
+        app_1.prisma.task.findMany({ where: { userId, status: { not: 'CANCELLED' }, dueDate: { gte: new Date(from.getTime() - 864e5), lt: to } } }),
     ]);
     const unitName = new Map(units.map((u) => [u.id, `${u.property.name} ${u.unitNumber}`]));
     const tenantName = new Map(tenants.map((t) => [t.id, t.name]));
@@ -77,6 +78,18 @@ async function listSchedule(req, res) {
             id: `repair-${m.id}`, kind: 'MAINTENANCE', type: 'MAINTENANCE', title: `報修 ${m.unit.unitNumber}：${m.title}`,
             start: m.reportedAt.toISOString(), end: null, allDay: true, done: false, link: '/maintenance',
             room: `${m.unit.property.name} ${m.unit.unitNumber}`,
+        });
+    }
+    const today0 = Date.UTC(new Date(now + 8 * 3600e3).getUTCFullYear(), new Date(now + 8 * 3600e3).getUTCMonth(), new Date(now + 8 * 3600e3).getUTCDate());
+    for (const t of tasks) {
+        // 任務到期日存 UTC 00:00；轉成台北當天中午，避免時區把日期推到前一天
+        const day = new Date(t.dueDate.getTime() + 4 * 3600e3);
+        if (day < from || day >= to)
+            continue;
+        items.push({
+            id: `task-${t.id}`, kind: 'TASK', type: 'TASK', title: `${t.priority === 'HIGH' ? '【急】' : ''}任務：${t.title}`,
+            start: day.toISOString(), end: null, allDay: true, done: t.status === 'DONE', overdue: t.status === 'OPEN' && t.dueDate.getTime() < today0, link: '/tasks',
+            room: t.unitId ? unitName.get(t.unitId) ?? null : null, notes: t.notes,
         });
     }
     items.sort((a, b) => a.start.localeCompare(b.start));

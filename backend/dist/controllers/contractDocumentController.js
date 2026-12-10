@@ -7,6 +7,7 @@ exports.getContractDocument = getContractDocument;
 exports.updateContractDocument = updateContractDocument;
 exports.resetContractDocument = resetContractDocument;
 exports.sendContractDocument = sendContractDocument;
+exports.parseWordTemplate = parseWordTemplate;
 exports.getTemplates = getTemplates;
 exports.createTemplate = createTemplate;
 exports.deleteTemplate = deleteTemplate;
@@ -15,6 +16,7 @@ exports.getDocumentByToken = getDocumentByToken;
 const crypto_1 = __importDefault(require("crypto"));
 const rentService_1 = require("../services/rentService");
 const app_1 = require("../app");
+const wordTemplateService_1 = require("../services/wordTemplateService");
 const lineService_1 = require("../services/lineService");
 const lineFlex_1 = require("../services/lineFlex");
 const contractController_1 = require("./contractController");
@@ -119,6 +121,34 @@ async function sendContractDocument(req, res) {
     res.json({ message: `已傳送給 ${contract.tenant.name}`, link, signed: Boolean(contract.signedAt) });
 }
 // ── 租約書範本 ────────────────────────────────────────────────────
+/** 上傳 Word（.docx）→ 轉成範本文字，常見空白自動換成變數。只解析不存檔，前端確認後再存成範本 */
+async function parseWordTemplate(req, res) {
+    const b64 = String(req.body?.file ?? '').replace(/^data:[^,]*,/, '');
+    const name = String(req.body?.filename ?? '');
+    if (!b64) {
+        res.status(400).json({ error: '請選擇 Word 檔' });
+        return;
+    }
+    if (name && !/\.docx?$/i.test(name)) {
+        res.status(400).json({ error: '請上傳 Word 檔（.docx）' });
+        return;
+    }
+    const buf = Buffer.from(b64, 'base64');
+    if (buf.length > 10 * 1024 * 1024) {
+        res.status(400).json({ error: '檔案超過 10MB' });
+        return;
+    }
+    try {
+        res.json((0, wordTemplateService_1.wordToTemplate)(buf));
+    }
+    catch (e) {
+        if (e instanceof wordTemplateService_1.WordError) {
+            res.status(400).json({ error: e.message });
+            return;
+        }
+        throw e;
+    }
+}
 async function getTemplates(req, res) {
     const templates = await app_1.prisma.contractTemplate.findMany({
         where: { userId: req.userId },

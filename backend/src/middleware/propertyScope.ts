@@ -42,6 +42,7 @@ function filterFor(model: string, ids: string[], contractIds: () => Promise<stri
     case 'TransferReport': return { tenant };
     case 'TenantMessage': return { tenant };
     case 'CalendarEvent': return { OR: [{ propertyId: null }, { propertyId: inIds }] };
+    case 'Task': return { OR: [{ propertyId: null }, { propertyId: inIds }] };
     case 'EInvoice': return contractIds().then((cids) => ({ OR: [{ contractId: { in: cids } }, { contractId: null }] }));
     case 'EInvoiceLink': return { rentRecord: { contract } };
     default: return null;

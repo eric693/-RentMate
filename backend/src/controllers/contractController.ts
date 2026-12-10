@@ -63,7 +63,7 @@ export async function getContracts(req: AuthRequest, res: Response) {
 }
 
 /** 合約的附加欄位（新增、編輯共用）。回傳錯誤字串或要寫入的資料 */
-function leaseExtras(body: any): string | Record<string, any> {
+export function leaseExtras(body: any): string | Record<string, any> {
   const out: Record<string, any> = {};
   if (body.billingCycle !== undefined) {
     const n = Number(body.billingCycle);

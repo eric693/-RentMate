@@ -21,6 +21,7 @@ async function getProperties(req, res) {
                 },
                 orderBy: [{ floor: 'asc' }, { unitNumber: 'asc' }],
             },
+            owner: { select: { id: true, name: true } },
         },
         orderBy: { createdAt: 'asc' },
     });

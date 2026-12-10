@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  X, FileText, Eye, Pencil, Send, RotateCcw, Save, RefreshCw, Printer, Lock, BookmarkPlus, Trash2,
+  X, FileText, Eye, Pencil, Send, RotateCcw, Save, RefreshCw, Printer, Lock, BookmarkPlus, Trash2, FileUp,
 } from 'lucide-react';
 import api from '../api/client';
 
@@ -27,6 +27,7 @@ export default function ContractDocumentModal({ contract, onClose, onSent }: Pro
   const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
   const [templates, setTemplates] = useState<any[]>([]);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [word, setWord] = useState<{ name: string; text: string; replaced: { key: string; label: string; count: number }[]; blanksLeft: number; paragraphs: number } | null>(null);
 
   const locked = Boolean(signedAt);
 
@@ -143,6 +144,31 @@ export default function ContractDocumentModal({ contract, onClose, onSent }: Pro
     } catch { flash('刪除失敗', true); }
   }
 
+  /** 上傳 Word：轉成範本文字，常見空白自動換成變數，先給房東看結果 */
+  async function uploadWord(file: File) {
+    if (!/\.docx?$/i.test(file.name)) { flash('請選擇 Word 檔（.docx）', true); return; }
+    if (file.size > 10 * 1024 * 1024) { flash('檔案超過 10MB', true); return; }
+    setBusy('word');
+    try {
+      const b64 = await new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = bad; r.readAsDataURL(file); });
+      const { data } = await api.post('/contract-templates/word', { file: b64, filename: file.name });
+      setWord({ name: file.name.replace(/\.docx?$/i, ''), ...data });
+    } catch (e: any) { flash(e?.response?.data?.error ?? 'Word 解析失敗', true); }
+    setBusy(null);
+  }
+
+  async function saveWordAsTemplate() {
+    if (!word) return;
+    const name = prompt('範本名稱：', word.name);
+    if (!name) return;
+    try {
+      const { data } = await api.post('/contract-templates', { name, body: word.text });
+      setTemplates((t) => [data, ...t]);
+      flash(`已存成範本「${name}」，之後在「套用範本」就能選`);
+      setWord(null);
+    } catch { flash('存成範本失敗', true); }
+  }
+
   /** 在游標處插入變數佔位符。 */
   function insertVariable(key: string) {
     const el = document.getElementById('doc-body') as HTMLTextAreaElement | null;
@@ -247,6 +273,24 @@ export default function ContractDocumentModal({ contract, onClose, onSent }: Pro
                 </div>
               </div>
 
+              {word && (
+                <div className="mb-3 border border-brand/30 bg-brand/5 rounded-xl p-3 space-y-2" data-testid="word-result">
+                  <div className="text-sm text-gray-800 font-medium">已讀取「{word.name}」：{word.paragraphs} 段</div>
+                  <div className="text-xs text-gray-600 leading-relaxed">
+                    {word.replaced.length
+                      ? <>自動放入變數：{word.replaced.map((r) => `${r.label}${r.count > 1 ? `×${r.count}` : ''}`).join('、')}</>
+                      : '沒有找到可以自動換成變數的空白，請自己在編輯區插入變數。'}
+                    {word.blanksLeft > 0 && <span className="text-amber-700">；還有 {word.blanksLeft} 個空白（＿＿）沒有對應的變數，請自己補上或插入變數。</span>}
+                  </div>
+                  <pre className="max-h-40 overflow-y-auto bg-white rounded-lg p-2 text-xs text-gray-600 whitespace-pre-wrap font-sans leading-relaxed">{word.text}</pre>
+                  <div className="flex flex-wrap gap-2">
+                    <button onClick={() => { if (body.trim() && !confirm('用 Word 的內容取代目前編輯區的內容？')) return; setBody(word.text); setDirty(true); setWord(null); flash('已放進編輯區，確認後按「儲存」'); }} className="btn-primary text-xs">放進編輯區</button>
+                    <button onClick={saveWordAsTemplate} className="btn-secondary text-xs flex items-center gap-1"><BookmarkPlus className="w-3.5 h-3.5" />存成範本</button>
+                    <button onClick={() => setWord(null)} className="text-xs text-gray-400 ml-auto">取消</button>
+                  </div>
+                </div>
+              )}
+
               <textarea
                 id="doc-body"
                 value={body}
@@ -259,6 +303,11 @@ export default function ContractDocumentModal({ contract, onClose, onSent }: Pro
                 <button onClick={saveAsTemplate} className="text-xs text-gray-500 flex items-center gap-1 hover:text-gray-700">
                   <BookmarkPlus className="w-3.5 h-3.5" />存成範本
                 </button>
+                <label className={`text-xs text-gray-500 flex items-center gap-1 hover:text-gray-700 cursor-pointer ${busy === 'word' ? 'opacity-50 pointer-events-none' : ''}`}>
+                  <FileUp className="w-3.5 h-3.5" />{busy === 'word' ? '讀取中…' : '從 Word 上傳'}
+                  <input type="file" accept=".docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" data-testid="word-input"
+                    onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) uploadWord(f); }} />
+                </label>
                 {templates.length > 0 && (
                   <button onClick={() => setShowTemplates((v) => !v)} className="text-xs text-gray-500 hover:text-gray-700">
                     套用範本（{templates.length}）

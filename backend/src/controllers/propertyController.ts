@@ -18,6 +18,7 @@ export async function getProperties(req: AuthRequest, res: Response) {
         },
         orderBy: [{ floor: 'asc' }, { unitNumber: 'asc' }],
       },
+      owner: { select: { id: true, name: true } },
     },
     orderBy: { createdAt: 'asc' },
   });

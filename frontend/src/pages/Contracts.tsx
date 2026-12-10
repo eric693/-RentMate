@@ -22,7 +22,7 @@ export default function Contracts() {
   const [properties, setProperties] = useState<Property[]>([]);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [filter, setFilter] = useState<FilterType>('active');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   const [showAdd, setShowAdd] = useState(false);
   const [loading, setLoading] = useState(true);
   const [signResult, setSignResult] = useState<{ contractId: string; signUrl: string; sent: boolean } | null>(null);

@@ -28,6 +28,28 @@ async function activeContract(tenantId: string) {
   });
 }
 
+/** 房客所有生效中的合約（企業承租一個房客會有多間） */
+async function activeContracts(tenantId: string) {
+  return prisma.contract.findMany({
+    where: { tenantId, status: 'ACTIVE' },
+    include: { unit: { include: { property: true } } },
+    orderBy: [{ unit: { property: { name: 'asc' } } }, { unit: { unitNumber: 'asc' } }],
+  });
+}
+
+/** 所有生效中合約的未結清帳單，帶房間名稱 */
+export async function outstandingAll(tenantId: string) {
+  const contracts = await activeContracts(tenantId);
+  const out: (Awaited<ReturnType<typeof outstandingOf>>[number] & { room: string; contractId: string })[] = [];
+  const seen = new Set<string>();
+  for (const c of contracts) {
+    const room = `${c.unit.property.name} ${c.unit.unitNumber}`;
+    for (const r of await outstandingOf(c.id)) if (!seen.has(r.id)) { seen.add(r.id); out.push({ ...r, room, contractId: r.contractId }); }
+  }
+  out.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime() || a.room.localeCompare(b.room, 'zh-Hant'));
+  return { contracts, outstanding: out };
+}
+
 async function outstandingOf(contractId: string) {
   return prisma.rentRecord.findMany({
     where: { contractId: { in: await contractChainIds(contractId) }, status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] } },
@@ -72,8 +94,12 @@ export async function getPayPage(req: Request, res: Response) {
     res.status(404).json({ error: '連結無效，請向管理員索取新的付款連結' });
     return;
   }
-  const contract = await activeContract(tenant.id);
-  const outstanding = contract ? await outstandingOf(contract.id) : [];
+  const { contracts, outstanding } = await outstandingAll(tenant.id);
+  const contract = contracts[0] ?? null;
+  const rooms = await Promise.all(contracts.map(async (c) => ({
+    contractId: c.id, room: `${c.unit.property.name} ${c.unit.unitNumber}`, monthlyRent: Number(c.monthlyRent),
+    bankInfo: (await payAccountText(c.id, tenant.userId)) ?? '',
+  })));
   const reports = await prisma.transferReport.findMany({
     where: { tenantId: tenant.id },
     orderBy: { createdAt: 'desc' },
@@ -86,8 +112,14 @@ export async function getPayPage(req: Request, res: Response) {
     bankInfo: contract ? (await payAccountText(contract.id, tenant.userId)) ?? '' : tenant.user.bankInfo ?? '',
     room: contract ? `${contract.unit.property.name} ${contract.unit.unitNumber}` : null,
     monthlyRent: contract ? Number(contract.monthlyRent) : null,
+    // 企業承租：多間房；每間的收款帳戶可能不同（各自的虛擬帳號）
+    rooms,
+    online: await (await import('./onlinePayController')).onlineInfo(tenant.userId, tenant.id),
+    totalOutstanding: outstanding.reduce((s, r) => s + Number(r.amount) - Number(r.paidAmount ?? 0), 0),
     outstanding: outstanding.map((r) => ({
       id: r.id,
+      room: r.room,
+      contractId: r.contractId,
       year: r.year,
       month: r.month,
       dueDate: r.dueDate,
@@ -132,9 +164,9 @@ export async function createTransferReport(
   }
 
   // 對應的租金單：租客有選就用（須是自己現行合約的未結清帳單），否則取最早一筆未結清
-  const contract = await activeContract(tenant.id);
-  const outstanding = contract ? await outstandingOf(contract.id) : [];
+  const { contracts, outstanding } = await outstandingAll(tenant.id);
   const chosen = input.rentRecordId ? outstanding.find((r) => r.id === input.rentRecordId) : outstanding[0];
+  const contract = (chosen && contracts.find((c) => c.id === chosen.contractId)) ?? contracts[0] ?? null;
 
   const report = await prisma.transferReport.create({
     data: {

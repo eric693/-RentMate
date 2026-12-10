@@ -10,6 +10,7 @@ const app_1 = require("../app");
 // 每一項都會用到 LINE 訊息額度；關掉後該功能不再自動發送（後台資料照常記錄）。
 exports.AUTOMATIONS = [
     // key, 標題, 說明, 誰會收到, 預設
+    { key: 'onlinePaid', group: '收款', label: '線上繳費成功通知', desc: '房客用信用卡／ATM／超商線上繳費成功、自動入帳後通知您', to: '房東', def: true },
     { key: 'transferCard', group: '收款', label: '轉帳回報通知', desc: '租客回報已轉帳時，傳卡片給您，可直接按「確認入帳」', to: '房東', def: true },
     { key: 'vaCredit', group: '收款', label: '無帳單入帳轉預繳餘額', desc: '虛擬帳號收到錢、但這份合約已經沒有未繳帳單時，整筆記成預繳餘額並自動抵下一期（關閉時列在對帳頁待人工處理）', to: '房東', def: false },
     { key: 'receipt', group: '收款', label: '繳費收據', desc: '入帳後自動傳電子收據給租客（可下載 PDF）', to: '租客', def: true },
@@ -24,6 +25,7 @@ exports.AUTOMATIONS = [
     { key: 'moveInGuide', group: '合約', label: '入住須知', desc: '租客綁定 LINE 時自動傳入住須知（內容在下方編輯）', to: '租客', def: true },
     { key: 'moveOut', group: '合約', label: '退租須知與預約點交', desc: '不續約的租約到期前 7 天傳退租須知，讓租客預約點交時間', to: '租客', def: true },
     { key: 'depositNotice', group: '合約', label: '押金退還通知', desc: '退押完成時通知租客退款明細', to: '租客', def: true },
+    { key: 'taskDigest', group: '任務', label: '每日待辦提醒', desc: '每天 08:00 把今天到期和已逾期的任務傳給負責人（沒指派的傳給您）', to: '房東・員工', def: true },
     { key: 'parcel', group: '包裹', label: '包裹到貨通知', desc: '管理室登記代收包裹時通知房客；放超過 3 天沒領會再提醒', to: '租客', def: true },
     { key: 'meter', group: '電費', label: '抄表', desc: '每月請租客拍電表回報度數，您確認後自動算電費併入下期帳單', to: '房東・租客', def: false },
 ];

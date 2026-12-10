@@ -309,6 +309,10 @@ export function startScheduler() {
       console.log('[scheduler] renewal ask', await m.askRenewals(), await m.remindRenewalSign());
     } catch (e) { console.error('[scheduler] renewal 失敗', e); }
   }, { timezone: TZ });
+  // 任務：每天 08:00 今日待辦
+  cron.schedule('0 8 * * *', () => {
+    import('../controllers/taskController').then((m) => m.sendTaskDigests()).then((r) => console.log('[scheduler] task digest', r)).catch((e) => console.error('[scheduler] task digest 失敗', e));
+  }, { timezone: TZ });
   // 報表：每月 1 日 09:30 月結、每週一 08:30 本週摘要
   cron.schedule('30 9 1 * *', () => {
     import('./lineReports').then((m) => m.sendMonthlyReports()).then((r) => console.log('[scheduler]', r)).catch((e) => console.error('[scheduler] monthly report 失敗', e));

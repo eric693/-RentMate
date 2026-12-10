@@ -21,13 +21,15 @@ import {
   Megaphone,
   TrendingUp,
   LineChart,
-  ShieldCheck, MessageCircle, CalendarDays, Receipt, Package } from 'lucide-react';
+  ShieldCheck, MessageCircle, CalendarDays, Receipt, Package, ListChecks, Landmark
+} from 'lucide-react';
 
 const FINANCE_ITEMS = [
   { to: '/finance', label: '財務總覽', exact: true },
   { to: '/finance/workbench', label: '收款工作台', exact: false },
   { to: '/finance/bell', label: '收租鈴聲', exact: false },
   { to: '/finance/transfers', label: '轉帳回報', exact: false },
+  { to: '/finance/online', label: '線上繳費', exact: false },
   { to: '/finance/records', label: '收租與電費紀錄', exact: false },
   { to: '/finance/stats', label: '房租與電費統計', exact: false },
   { to: '/finance/rent', label: '租金管理', exact: false },
@@ -123,8 +125,10 @@ export default function Layout() {
         <nav className="flex-1 overflow-y-auto px-2 py-1 space-y-0.5">
           {can(user, 'dashboard') && <SidebarLink to="/" label="總覽" icon={LayoutDashboard} exact />}
           {can(user, 'dashboard') && <SidebarLink to="/calendar" label="行事曆" icon={CalendarDays} />}
+          {can(user, 'tasks') && <SidebarLink to="/tasks" label="任務" icon={ListChecks} />}
           {can(user, 'properties') && <SidebarLink to="/properties" label="房務" icon={Building2} />}
           {can(user, 'tenants') && <SidebarLink to="/tenants" label="租客" icon={Users} />}
+          {can(user, 'owners') && <SidebarLink to="/owners" label="屋主" icon={Landmark} />}
           {can(user, 'tenants') && <SidebarLink to="/messages" label="訊息中心" icon={MessageCircle} badge={unreadMessages} />}
 
           {/* 帳務 submenu */}

@@ -26,6 +26,11 @@ import Receipt from './pages/Receipt';
 import Invoices from './pages/Invoices';
 import DataImport from './pages/DataImport';
 import Parcels from './pages/Parcels';
+import Tasks from './pages/Tasks';
+import Owners from './pages/Owners';
+import OwnerStatements from './pages/OwnerStatements';
+import TenantOverview from './pages/TenantOverview';
+import OnlineOrders from './pages/OnlineOrders';
 import EInvoiceProof from './pages/EInvoiceProof';
 import Listings from './pages/Listings';
 import Messages from './pages/Messages';
@@ -99,6 +104,11 @@ export default function App() {
             <Route path="listings" element={<PermissionGate><Listings /></PermissionGate>} />
             <Route path="messages" element={<PermissionGate><Messages /></PermissionGate>} />
             <Route path="calendar" element={<PermissionGate><CalendarPage /></PermissionGate>} />
+            <Route path="tasks" element={<PermissionGate><Tasks /></PermissionGate>} />
+            <Route path="finance/online" element={<PermissionGate><OnlineOrders /></PermissionGate>} />
+            <Route path="tenants/:id/overview" element={<PermissionGate><TenantOverview /></PermissionGate>} />
+            <Route path="owners" element={<PermissionGate><Owners /></PermissionGate>} />
+            <Route path="owners/statements" element={<PermissionGate><OwnerStatements /></PermissionGate>} />
             <Route path="roi" element={<PermissionGate><ROIAnalysis /></PermissionGate>} />
             <Route path="market" element={<PermissionGate><RentComps /></PermissionGate>} />
             <Route path="maintenance" element={<PermissionGate><Maintenance /></PermissionGate>} />

@@ -53,7 +53,8 @@ export function pbButton(label: string, data: string, primary = false, displayTe
 }
 /** 日期時間選擇器（LINE 內建） */
 export function dateTimeButton(label: string, data: string, initial: string, min?: string, primary = true): line.messagingApi.FlexButton {
-  return { type: 'button', style: primary ? 'primary' : 'secondary', color: primary ? BRAND : undefined, height: 'sm', action: { type: 'datetimepicker', label: label.slice(0, 20), data, mode: 'datetime', initial, ...(min ? { min } : {}) } as any };
+  return { type: 'button', style: primary ? 'primary' : 'secondary', color: primary ? BRAND : undefined, height: 'sm', action: { type: 'datetimepicker', label: label.slice(0, 20), data, mode: 'datetime', initial: min && initial < min ? min : initial, ...(min ? { min } : {}) } as any };
+  // 原本排的時間已經過了：LINE 規定 initial 不能早於 min，否則整則訊息會被拒收
 }
 
 /** 標準卡片：彩色標題列 + 內容 + 按鈕 */

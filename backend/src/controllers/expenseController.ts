@@ -33,6 +33,7 @@ export async function getExpenses(req: AuthRequest, res: Response) {
 
 export async function createExpense(req: AuthRequest, res: Response) {
   const { propertyId, unitId, category, amount, date, description } = req.body;
+  const chargeTo = req.body.chargeTo === 'OWNER' ? 'OWNER' : 'SELF';
   if (!category || !amount || !date) {
     res.status(400).json({ error: '請填寫類別、金額與日期' }); return;
   }
@@ -43,9 +44,18 @@ export async function createExpense(req: AuthRequest, res: Response) {
   }
 
   const expense = await prisma.expense.create({
-    data: { propertyId, unitId, category, amount: Number(amount), date: new Date(date), description },
+    data: { propertyId, unitId, category, amount: Number(amount), date: new Date(date), description, chargeTo },
   });
   res.status(201).json(expense);
+}
+
+/** 改支出由誰負擔：自己（SELF）或屋主（OWNER，屋主結算時扣） */
+export async function setExpenseChargeTo(req: AuthRequest, res: Response) {
+  const chargeTo = req.body?.chargeTo;
+  if (!['SELF', 'OWNER'].includes(chargeTo)) { res.status(400).json({ error: '負擔對象不正確' }); return; }
+  const e = await prisma.expense.findFirst({ where: { id: req.params.id, OR: [{ property: { userId: req.userId! } }, { unit: { property: { userId: req.userId! } } }] } });
+  if (!e) { res.status(404).json({ error: '找不到支出' }); return; }
+  res.json(await prisma.expense.update({ where: { id: e.id }, data: { chargeTo } }));
 }
 
 export async function confirmExpense(req: AuthRequest, res: Response) {

@@ -146,6 +146,7 @@ export async function updateExpense(req: AuthRequest, res: Response) {
       propertyId: propertyId === undefined ? undefined : propertyId || null,
       unitId: unitId === undefined ? undefined : unitId || null,
       category: category || undefined,
+      chargeTo: req.body.chargeTo === 'OWNER' ? 'OWNER' : req.body.chargeTo === 'SELF' ? 'SELF' : undefined,
       amount: num(amount),
       date: date(d),
       description: description ?? undefined,

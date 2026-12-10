@@ -32,10 +32,16 @@ var __importStar = (this && this.__importStar) || (function () {
         return result;
     };
 })();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = __importDefault(require("express"));
 const automationController_1 = require("../controllers/automationController");
+const onlinePayController_1 = require("../controllers/onlinePayController");
+const corporateController_1 = require("../controllers/corporateController");
 const receiptService_1 = require("../services/receiptService");
-const express_1 = require("express");
+const express_2 = require("express");
 const einv = __importStar(require("../controllers/einvoiceController"));
 const parcel = __importStar(require("../controllers/parcelController"));
 const importController_1 = require("../controllers/importController");
@@ -53,6 +59,8 @@ const chartsController_1 = require("../controllers/chartsController");
 const propertyController_1 = require("../controllers/propertyController");
 const unitController_1 = require("../controllers/unitController");
 const tenantController_1 = require("../controllers/tenantController");
+const ownerController_1 = require("../controllers/ownerController");
+const taskController_1 = require("../controllers/taskController");
 const contractController_1 = require("../controllers/contractController");
 const depositRefundController_1 = require("../controllers/depositRefundController");
 const messageController_1 = require("../controllers/messageController");
@@ -81,7 +89,7 @@ const tenantAuthController_1 = require("../controllers/tenantAuthController");
 const transferReportController_1 = require("../controllers/transferReportController");
 const billingController_1 = require("../controllers/billingController");
 const tenantPortalController_1 = require("../controllers/tenantPortalController");
-const router = (0, express_1.Router)();
+const router = (0, express_2.Router)();
 // Auth
 router.post('/auth/register', authController_1.register);
 router.post('/auth/login', authController_1.login);
@@ -120,9 +128,20 @@ router.put('/tenants/:id', auth_1.requireAuth, tenantController_1.updateTenant);
 router.delete('/tenants/:id', auth_1.requireAuth, tenantController_1.deleteTenant);
 router.post('/tenants/:id/line-code', auth_1.requireAuth, tenantController_1.generateTenantBindingCode);
 router.get('/tenants/:id/pay-link', auth_1.requireAuth, transferReportController_1.getTenantPayLink);
+router.get('/tenants/:id/overview', auth_1.requireAuth, corporateController_1.tenantOverview);
+router.get('/tenants/:id/report', auth_1.requireAuth, corporateController_1.exportTenantReport);
 // ── 租客回報已轉帳 ──
 router.get('/pay/:token', transferReportController_1.getPayPage); // 公開：憑租客專屬連結
 router.post('/pay/:token/report', transferReportController_1.submitTransferReport);
+router.post('/pay/:token/online', onlinePayController_1.createOnlineOrder);
+router.get('/pay/:token/online/:tradeNo', onlinePayController_1.getOnlineOrder);
+router.post('/payments/ecpay/notify/:userId', express_1.default.urlencoded({ extended: false }), onlinePayController_1.ecpayNotify); // 綠界伺服器通知（CheckMacValue 驗證）
+router.post('/payments/ecpay/info/:userId', express_1.default.urlencoded({ extended: false }), onlinePayController_1.ecpayInfo);
+router.get('/payment-gateway', auth_1.requireAuth, onlinePayController_1.getGateway);
+router.put('/payment-gateway', auth_1.requireAuth, onlinePayController_1.saveGateway);
+router.post('/payment-gateway/test', auth_1.requireAuth, onlinePayController_1.testGateway);
+router.get('/online-orders', auth_1.requireAuth, onlinePayController_1.listOnlineOrders);
+router.post('/online-orders/:id/sync', auth_1.requireAuth, onlinePayController_1.syncOnlineOrder);
 router.get('/transfer-reports', auth_1.requireAuth, transferReportController_1.listTransferReports);
 router.post('/transfer-reports/:id/confirm', auth_1.requireAuth, transferReportController_1.confirmTransferReport);
 router.post('/transfer-reports/:id/reject', auth_1.requireAuth, transferReportController_1.rejectTransferReport);
@@ -143,11 +162,33 @@ router.post('/payments/import/preview', auth_1.requireAuth, billingController_1.
 router.post('/payments/import', auth_1.requireAuth, billingController_1.runImport);
 // Contracts
 router.get('/contracts', auth_1.requireAuth, contractController_1.getContracts);
+router.post('/contracts/batch', auth_1.requireAuth, corporateController_1.batchCreateContracts);
 router.post('/contracts', auth_1.requireAuth, contractController_1.createContract);
 router.put('/contracts/:id', auth_1.requireAuth, contractController_1.updateContract);
 router.delete('/contracts/:id', auth_1.requireAuth, crudController_1.deleteContract);
 router.post('/contracts/:id/sign-invite', auth_1.requireAuth, contractController_1.generateSignInvite);
 router.get('/contracts/:id/signing', auth_1.requireAuth, contractController_1.getSigning);
+router.put('/expenses/:id/charge-to', auth_1.requireAuth, expenseController_1.setExpenseChargeTo);
+router.get('/owners', auth_1.requireAuth, ownerController_1.getOwners);
+router.post('/owners', auth_1.requireAuth, ownerController_1.createOwner);
+router.put('/owners/:id', auth_1.requireAuth, ownerController_1.updateOwner);
+router.delete('/owners/:id', auth_1.requireAuth, ownerController_1.deleteOwner);
+router.get('/owners/:id/report', auth_1.requireAuth, ownerController_1.exportOwnerReport);
+router.get('/owners/:id/ledger', auth_1.requireAuth, ownerController_1.exportOwnerLedger);
+router.get('/owner-statements', auth_1.requireAuth, ownerController_1.getStatements);
+router.get('/owner-statements/trend', auth_1.requireAuth, ownerController_1.statementTrend);
+router.get('/owner-statements/payouts', auth_1.requireAuth, ownerController_1.exportPayouts);
+router.post('/owner-statements/generate', auth_1.requireAuth, ownerController_1.generateStatements);
+router.put('/owner-statements/:id', auth_1.requireAuth, ownerController_1.updateStatement);
+router.delete('/owner-statements/:id', auth_1.requireAuth, ownerController_1.deleteStatement);
+router.get('/tasks', auth_1.requireAuth, taskController_1.listTasks);
+router.get('/tasks/board', auth_1.requireAuth, taskController_1.taskBoard);
+router.get('/tasks/people', auth_1.requireAuth, taskController_1.taskPeople);
+router.post('/tasks', auth_1.requireAuth, taskController_1.createTask);
+router.put('/tasks/:id', auth_1.requireAuth, taskController_1.updateTask);
+router.post('/tasks/:id/complete', auth_1.requireAuth, taskController_1.completeTask);
+router.post('/tasks/:id/reopen', auth_1.requireAuth, taskController_1.reopenTask);
+router.delete('/tasks/:id', auth_1.requireAuth, taskController_1.deleteTask);
 router.post('/contracts/:id/co-signers/:signerId/reset', auth_1.requireAuth, contractController_1.resetCoSigner);
 router.post('/contracts/:id/renew', auth_1.requireAuth, contractController_1.renewContractApi);
 router.post('/contracts/:id/terminate', auth_1.requireAuth, leaseController_1.terminateContract);
@@ -272,6 +313,7 @@ router.post('/contracts/:id/document/reset', auth_1.requireAuth, contractDocumen
 router.post('/contracts/:id/document/preview', auth_1.requireAuth, contractDocumentController_1.previewDocument);
 router.post('/contracts/:id/document/send', auth_1.requireAuth, contractDocumentController_1.sendContractDocument);
 router.get('/contract-templates', auth_1.requireAuth, contractDocumentController_1.getTemplates);
+router.post('/contract-templates/word', auth_1.requireAuth, contractDocumentController_1.parseWordTemplate);
 router.post('/contract-templates', auth_1.requireAuth, contractDocumentController_1.createTemplate);
 router.delete('/contract-templates/:templateId', auth_1.requireAuth, contractDocumentController_1.deleteTemplate);
 router.put('/contract-templates/:templateId', auth_1.requireAuth, crudController_1.updateContractTemplate);

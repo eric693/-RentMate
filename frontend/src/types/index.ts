@@ -148,6 +148,7 @@ export interface MaintenanceRequest {
 
 export interface Expense {
   id: string;
+  chargeTo?: 'SELF' | 'OWNER';
   propertyId?: string;
   unitId?: string;
   category: 'WATER' | 'ELECTRICITY' | 'GAS' | 'MANAGEMENT' | 'REPAIR' | 'INSURANCE' | 'INTERNET' | 'OTHER';

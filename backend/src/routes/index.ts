@@ -1,4 +1,7 @@
+import express from 'express';
 import { getAutomationSettings, saveAutomationSettings, previewReport, listMeterReadings, createMeterReading, updateMeterReading, confirmMeterReading, rejectMeterReading } from '../controllers/automationController';
+import { createOnlineOrder, getOnlineOrder, ecpayNotify, ecpayInfo, getGateway, saveGateway, testGateway, listOnlineOrders, syncOnlineOrder } from '../controllers/onlinePayController';
+import { batchCreateContracts, tenantOverview, exportTenantReport } from '../controllers/corporateController';
 import { getReceipt } from '../services/receiptService';
 import { Router } from 'express';
 import * as einv from '../controllers/einvoiceController';
@@ -16,7 +19,7 @@ import {
 } from '../controllers/notificationRuleController';
 import {
   getContractDocument, updateContractDocument, resetContractDocument,
-  sendContractDocument, previewDocument, getDocumentByToken,
+  sendContractDocument, previewDocument, getDocumentByToken, parseWordTemplate,
   getTemplates, createTemplate, deleteTemplate,
 } from '../controllers/contractDocumentController';
 import { getTodayRentAlerts, getRentUtilityStats, getDormRecords } from '../controllers/rentAlertController';
@@ -31,6 +34,8 @@ import { getCharts } from '../controllers/chartsController';
 import { getProperties, createProperty, updateProperty, deleteProperty } from '../controllers/propertyController';
 import { getUnits, createUnit, updateUnit, deleteUnit, batchCreateUnits, batchUpdateUnits, applyUnitSettings, uploadEquipmentPhoto } from '../controllers/unitController';
 import { getTenants, createTenant, updateTenant, deleteTenant, generateTenantBindingCode } from '../controllers/tenantController';
+import { getOwners, createOwner, updateOwner, deleteOwner, getStatements, statementTrend, generateStatements, updateStatement, deleteStatement, exportPayouts, exportOwnerReport, exportOwnerLedger } from '../controllers/ownerController';
+import { listTasks, taskBoard, taskPeople, createTask, updateTask, completeTask, reopenTask, deleteTask } from '../controllers/taskController';
 import { getContracts, createContract, updateContract, generateSignInvite, getContractByToken, signContractByToken, getSigning, renewContractApi, declineRenewalApi, resetCoSigner } from '../controllers/contractController';
 import { getDepositRefund, upsertDepositRefund, confirmRefund, notifyTenantRefund } from '../controllers/depositRefundController';
 import { listPropertyFiles, uploadPropertyFile, updatePropertyFile, deletePropertyFile, listRecipients, sendMessages, listMessages, unreadCount, markRead } from '../controllers/messageController';
@@ -38,7 +43,7 @@ import { getVacantUnits, addListing, updateListing, deleteListing, getListingKit
 import { getReminderSettings, updateReminderSettings, triggerReminders } from '../controllers/reminderController';
 import { getRentRecords, confirmPayment, markOverdue, sendReminder } from '../controllers/rentController';
 import { getMaintenanceRequests, createMaintenanceRequest, updateMaintenanceRequest } from '../controllers/maintenanceController';
-import { getExpenses, createExpense, deleteExpense, confirmExpense, getExpenseTrend } from '../controllers/expenseController';
+import { getExpenses, createExpense, deleteExpense, confirmExpense, getExpenseTrend, setExpenseChargeTo } from '../controllers/expenseController';
 import { webhook, webhookFor, getLineSettings, saveLineSettings, testLineSettings, applyRichMenu, removeLineSettings, botInfo, getLandlordBinding, generateLandlordBindingCode, unbindLandlord, getTenantBindings } from '../controllers/lineController';
 import { getCalendarEvents } from '../controllers/calendarController';
 import { listSchedule, createEvent, updateEvent, deleteEvent } from '../controllers/scheduleController';
@@ -123,10 +128,21 @@ router.put('/tenants/:id', requireAuth, updateTenant);
 router.delete('/tenants/:id', requireAuth, deleteTenant);
 router.post('/tenants/:id/line-code', requireAuth, generateTenantBindingCode);
 router.get('/tenants/:id/pay-link', requireAuth, getTenantPayLink);
+router.get('/tenants/:id/overview', requireAuth, tenantOverview);
+router.get('/tenants/:id/report', requireAuth, exportTenantReport);
 
 // ── 租客回報已轉帳 ──
 router.get('/pay/:token', getPayPage); // 公開：憑租客專屬連結
 router.post('/pay/:token/report', submitTransferReport);
+router.post('/pay/:token/online', createOnlineOrder);
+router.get('/pay/:token/online/:tradeNo', getOnlineOrder);
+router.post('/payments/ecpay/notify/:userId', express.urlencoded({ extended: false }), ecpayNotify); // 綠界伺服器通知（CheckMacValue 驗證）
+router.post('/payments/ecpay/info/:userId', express.urlencoded({ extended: false }), ecpayInfo);
+router.get('/payment-gateway', requireAuth, getGateway);
+router.put('/payment-gateway', requireAuth, saveGateway);
+router.post('/payment-gateway/test', requireAuth, testGateway);
+router.get('/online-orders', requireAuth, listOnlineOrders);
+router.post('/online-orders/:id/sync', requireAuth, syncOnlineOrder);
 router.get('/transfer-reports', requireAuth, listTransferReports);
 router.post('/transfer-reports/:id/confirm', requireAuth, confirmTransferReport);
 router.post('/transfer-reports/:id/reject', requireAuth, rejectTransferReport);
@@ -149,11 +165,33 @@ router.post('/payments/import', requireAuth, runImport);
 
 // Contracts
 router.get('/contracts', requireAuth, getContracts);
+router.post('/contracts/batch', requireAuth, batchCreateContracts);
 router.post('/contracts', requireAuth, createContract);
 router.put('/contracts/:id', requireAuth, updateContract);
 router.delete('/contracts/:id', requireAuth, deleteContract);
 router.post('/contracts/:id/sign-invite', requireAuth, generateSignInvite);
 router.get('/contracts/:id/signing', requireAuth, getSigning);
+router.put('/expenses/:id/charge-to', requireAuth, setExpenseChargeTo);
+router.get('/owners', requireAuth, getOwners);
+router.post('/owners', requireAuth, createOwner);
+router.put('/owners/:id', requireAuth, updateOwner);
+router.delete('/owners/:id', requireAuth, deleteOwner);
+router.get('/owners/:id/report', requireAuth, exportOwnerReport);
+router.get('/owners/:id/ledger', requireAuth, exportOwnerLedger);
+router.get('/owner-statements', requireAuth, getStatements);
+router.get('/owner-statements/trend', requireAuth, statementTrend);
+router.get('/owner-statements/payouts', requireAuth, exportPayouts);
+router.post('/owner-statements/generate', requireAuth, generateStatements);
+router.put('/owner-statements/:id', requireAuth, updateStatement);
+router.delete('/owner-statements/:id', requireAuth, deleteStatement);
+router.get('/tasks', requireAuth, listTasks);
+router.get('/tasks/board', requireAuth, taskBoard);
+router.get('/tasks/people', requireAuth, taskPeople);
+router.post('/tasks', requireAuth, createTask);
+router.put('/tasks/:id', requireAuth, updateTask);
+router.post('/tasks/:id/complete', requireAuth, completeTask);
+router.post('/tasks/:id/reopen', requireAuth, reopenTask);
+router.delete('/tasks/:id', requireAuth, deleteTask);
 router.post('/contracts/:id/co-signers/:signerId/reset', requireAuth, resetCoSigner);
 router.post('/contracts/:id/renew', requireAuth, renewContractApi);
 router.post('/contracts/:id/terminate', requireAuth, terminateContract);
@@ -295,6 +333,7 @@ router.post('/contracts/:id/document/reset', requireAuth, resetContractDocument)
 router.post('/contracts/:id/document/preview', requireAuth, previewDocument);
 router.post('/contracts/:id/document/send', requireAuth, sendContractDocument);
 router.get('/contract-templates', requireAuth, getTemplates);
+router.post('/contract-templates/word', requireAuth, parseWordTemplate);
 router.post('/contract-templates', requireAuth, createTemplate);
 router.delete('/contract-templates/:templateId', requireAuth, deleteTemplate);
 router.put('/contract-templates/:templateId', requireAuth, updateContractTemplate);

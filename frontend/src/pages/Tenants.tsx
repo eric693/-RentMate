@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, Plus, Search, MessageCircle, Phone, Mail, Home, CheckCircle2, History, Gauge, Users, Link2, Upload } from 'lucide-react';
+import { X, Plus, Search, MessageCircle, Phone, Mail, Home, CheckCircle2, History, Gauge, Users, Link2, Upload, Building2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { Tenant, Property, Contract, RentRecord } from '../types';
@@ -160,6 +160,8 @@ export default function Tenants() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {filtered.map((tenant) => {
             const activeContract = contracts.find((c) => c.tenantId === tenant.id && c.status === 'ACTIVE');
+            const activeCount = contracts.filter((c) => c.tenantId === tenant.id && c.status === 'ACTIVE').length;
+            const multi = activeCount > 1 || tenant.tenantType === 'COMPANY';
             const unit = activeContract ? allUnits.find((u) => u.id === activeContract.unitId) : null;
             const property = unit ? properties.find((p) => p.id === unit.propertyId) : null;
 
@@ -209,7 +211,14 @@ export default function Tenants() {
                   </div>
                 )}
 
-                {activeContract && unit && property && (
+                {activeCount > 1 && (
+                  <button onClick={() => navigate(`/tenants/${tenant.id}/overview`)} className="w-full flex items-center gap-1 text-xs text-gray-600 mb-2 bg-blue-50/60 rounded-lg px-3 py-1.5 hover:bg-blue-50">
+                    <Building2 className="w-3 h-3 text-blue-600" />
+                    <span>承租 {activeCount} 間：{contracts.filter((c) => c.tenantId === tenant.id && c.status === 'ACTIVE').slice(0, 3).map((c) => allUnits.find((u) => u.id === c.unitId)?.unitNumber).filter(Boolean).join('、')}{activeCount > 3 ? '…' : ''}</span>
+                    <span className="ml-auto text-blue-600">看總覽 ›</span>
+                  </button>
+                )}
+                {activeCount <= 1 && activeContract && unit && property && (
                   <div className="flex items-center gap-1 text-xs text-gray-500 mb-2 bg-warm rounded-lg px-3 py-1.5">
                     <Home className="w-3 h-3 text-brand" />
                     <span>{property.name} — 房號 {unit.unitNumber}</span>
@@ -232,6 +241,15 @@ export default function Tenants() {
                   >
                     <History className="w-3.5 h-3.5" />繳租紀錄
                   </button>
+                  {multi && (
+                    <button
+                      onClick={() => navigate(`/tenants/${tenant.id}/overview`)}
+                      title="多間合約總覽：各間收租、批次加簽、合併報表"
+                      className="flex items-center gap-1 text-xs px-2.5 py-1.5 border border-gray-200 rounded-lg text-gray-500 hover:border-brand hover:text-brand transition-colors"
+                    >
+                      <Building2 className="w-3.5 h-3.5" />多間總覽
+                    </button>
+                  )}
                   <button
                     onClick={() => copyPayLink(tenant)}
                     title="複製這位租客的專屬付款連結，傳給租客；租客轉帳後可在連結裡按「我已轉帳」"

@@ -36,6 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.outstandingAll = outstandingAll;
 exports.getTenantPayLink = getTenantPayLink;
 exports.getBankInfo = getBankInfo;
 exports.updateBankInfo = updateBankInfo;
@@ -70,6 +71,30 @@ async function activeContract(tenantId) {
         include: { unit: { include: { property: true } } },
         orderBy: { createdAt: 'desc' },
     });
+}
+/** 房客所有生效中的合約（企業承租一個房客會有多間） */
+async function activeContracts(tenantId) {
+    return app_1.prisma.contract.findMany({
+        where: { tenantId, status: 'ACTIVE' },
+        include: { unit: { include: { property: true } } },
+        orderBy: [{ unit: { property: { name: 'asc' } } }, { unit: { unitNumber: 'asc' } }],
+    });
+}
+/** 所有生效中合約的未結清帳單，帶房間名稱 */
+async function outstandingAll(tenantId) {
+    const contracts = await activeContracts(tenantId);
+    const out = [];
+    const seen = new Set();
+    for (const c of contracts) {
+        const room = `${c.unit.property.name} ${c.unit.unitNumber}`;
+        for (const r of await outstandingOf(c.id))
+            if (!seen.has(r.id)) {
+                seen.add(r.id);
+                out.push({ ...r, room, contractId: r.contractId });
+            }
+    }
+    out.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime() || a.room.localeCompare(b.room, 'zh-Hant'));
+    return { contracts, outstanding: out };
 }
 async function outstandingOf(contractId) {
     return app_1.prisma.rentRecord.findMany({
@@ -111,8 +136,12 @@ async function getPayPage(req, res) {
         res.status(404).json({ error: '連結無效，請向管理員索取新的付款連結' });
         return;
     }
-    const contract = await activeContract(tenant.id);
-    const outstanding = contract ? await outstandingOf(contract.id) : [];
+    const { contracts, outstanding } = await outstandingAll(tenant.id);
+    const contract = contracts[0] ?? null;
+    const rooms = await Promise.all(contracts.map(async (c) => ({
+        contractId: c.id, room: `${c.unit.property.name} ${c.unit.unitNumber}`, monthlyRent: Number(c.monthlyRent),
+        bankInfo: (await (0, statementService_1.payAccountText)(c.id, tenant.userId)) ?? '',
+    })));
     const reports = await app_1.prisma.transferReport.findMany({
         where: { tenantId: tenant.id },
         orderBy: { createdAt: 'desc' },
@@ -125,8 +154,14 @@ async function getPayPage(req, res) {
         bankInfo: contract ? (await (0, statementService_1.payAccountText)(contract.id, tenant.userId)) ?? '' : tenant.user.bankInfo ?? '',
         room: contract ? `${contract.unit.property.name} ${contract.unit.unitNumber}` : null,
         monthlyRent: contract ? Number(contract.monthlyRent) : null,
+        // 企業承租：多間房；每間的收款帳戶可能不同（各自的虛擬帳號）
+        rooms,
+        online: await (await Promise.resolve().then(() => __importStar(require('./onlinePayController')))).onlineInfo(tenant.userId, tenant.id),
+        totalOutstanding: outstanding.reduce((s, r) => s + Number(r.amount) - Number(r.paidAmount ?? 0), 0),
         outstanding: outstanding.map((r) => ({
             id: r.id,
+            room: r.room,
+            contractId: r.contractId,
             year: r.year,
             month: r.month,
             dueDate: r.dueDate,
@@ -162,9 +197,9 @@ async function createTransferReport(tenant, input) {
         return { ok: false, status: 429, error: '您已有多筆回報等待管理員確認，請稍候或直接聯絡管理員' };
     }
     // 對應的租金單：租客有選就用（須是自己現行合約的未結清帳單），否則取最早一筆未結清
-    const contract = await activeContract(tenant.id);
-    const outstanding = contract ? await outstandingOf(contract.id) : [];
+    const { contracts, outstanding } = await outstandingAll(tenant.id);
     const chosen = input.rentRecordId ? outstanding.find((r) => r.id === input.rentRecordId) : outstanding[0];
+    const contract = (chosen && contracts.find((c) => c.id === chosen.contractId)) ?? contracts[0] ?? null;
     const report = await app_1.prisma.transferReport.create({
         data: {
             userId: tenant.userId,

@@ -13,6 +13,8 @@ const ROUTE_MODULES: [RegExp, string][] = [
   [/^\/invoices/, 'invoices'],
   [/^\/maintenance/, 'maintenance'],
   [/^\/parcels/, 'parcels'],
+  [/^\/tasks/, 'tasks'],
+  [/^\/owners/, 'owners'],
   [/^\/listings/, 'listings'],
   [/^\/roi/, 'roi'],
   [/^\/market/, 'market'],

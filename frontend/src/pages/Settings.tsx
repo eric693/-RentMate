@@ -1,4 +1,5 @@
 import AutomationCard from '../components/AutomationCard';
+import OnlinePayCard from '../components/OnlinePayCard';
 import { useEffect, useState } from 'react';
 import { Bell, MessageCircle, Users, UserPlus, Shield, X, Copy, Check, ChevronRight, RefreshCw, Send, Zap, Clock } from 'lucide-react';
 import api from '../api/client';
@@ -134,6 +135,7 @@ export default function Settings() {
           <LineSettingsCard />
           <BankInfoCard />
           <FubonVaCard />
+          <OnlinePayCard />
 
           {/* Landlord LINE Binding */}
           <div className="card">

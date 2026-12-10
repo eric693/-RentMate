@@ -51,6 +51,7 @@ model Property {
   elecRate       Decimal? @db.Decimal(6, 2) // 這棟的每度電價（非夏月或全年）；空白＝用系統抄表電價
   elecSummerRate Decimal? @db.Decimal(6, 2) // 夏月（6～9 月）每度電價；空白＝同非夏月
   feeSettings    Json? // 各項費用由誰負擔：{ 管理費: { bearer, collect, billing } }
+  ownerId        String? // 屋主（委託人）：代管／包租的物業才有
   createdAt      DateTime @default(now())
 
   user         User           @relation(fields: [userId], references: [id])
@@ -58,6 +59,7 @@ model Property {
   expenses     Expense[]
   utilityBills UtilityBill[]
   files        PropertyFile[]
+  owner        Owner?         @relation(fields: [ownerId], references: [id], onDelete: SetNull)
 }
 
 model Unit {
@@ -342,6 +344,7 @@ model Expense {
   amount      Decimal         @db.Decimal(10, 2)
   date        DateTime
   description String?
+  chargeTo    String          @default("SELF") // SELF 自己負擔 / OWNER 由屋主負擔（屋主結算時扣）
   confirmedAt DateTime?
   createdAt   DateTime        @default(now())
 
@@ -917,4 +920,133 @@ model Parcel {
   unit Unit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
 
   @@index([userId, status])
+}
+
+// ── 任務管理 ─────────────────────────────────────────────────
+// 待辦任務，可指派給團隊成員；週期任務完成後自動產生下一次（同一個 seriesId）。
+model Task {
+  id          String    @id @default(cuid())
+  userId      String // 房東（擁有者）id
+  createdBy   String?
+  assigneeId  String? // 指派給誰（User.id，可以是自己或員工）
+  title       String
+  notes       String?
+  propertyId  String?
+  unitId      String?
+  dueDate     DateTime // 到期日（UTC 00:00 表示台北的那一天）
+  priority    String    @default("NORMAL") // NORMAL / HIGH
+  status      String    @default("OPEN") // OPEN / DONE / CANCELLED
+  doneAt      DateTime?
+  doneBy      String?
+  repeat      String    @default("NONE") // NONE / DAILY / WEEKLY / MONTHLY / QUARTERLY / YEARLY
+  repeatEvery Int       @default(1)
+  repeatUntil DateTime?
+  seriesId    String?
+  remindedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId, status, dueDate])
+  @@index([seriesId])
+}
+
+// ── 屋主對帳與撥款（代管／包租）────────────────────────────────
+model Owner {
+  id            String    @id @default(cuid())
+  userId        String
+  name          String
+  phone         String    @default("")
+  email         String?
+  idNumber      String?
+  address       String?
+  bankName      String?
+  bankCode      String?
+  bankAccount   String?
+  accountName   String?
+  mode          String    @default("MANAGED") // MANAGED 代管（抽成）/ SUBLEASE 包租（固定付屋主）
+  feeType       String    @default("PERCENT") // PERCENT 抽成 % / FIXED 每月固定管理費
+  feeRate       Decimal?  @db.Decimal(5, 2)
+  fixedFee      Decimal?  @db.Decimal(10, 2)
+  masterRent    Decimal?  @db.Decimal(10, 2)
+  payDay        Int       @default(10)
+  contractStart DateTime?
+  contractEnd   DateTime?
+  notes         String?
+  createdAt     DateTime  @default(now())
+
+  properties Property[]
+  statements OwnerStatement[]
+
+  @@index([userId])
+}
+
+model OwnerStatement {
+  id            String    @id @default(cuid())
+  ownerId       String
+  year          Int
+  month         Int
+  mode          String
+  rentDue       Decimal   @db.Decimal(12, 2) // 這期應收（不含代收代付）
+  rentCollected Decimal   @db.Decimal(12, 2) // 這期實收（不含代收代付）
+  managementFee Decimal   @db.Decimal(12, 2) // 抽成／管理費（代管）
+  masterRent    Decimal   @db.Decimal(12, 2) // 付屋主的包租租金（包租）
+  ownerExpenses Decimal   @db.Decimal(12, 2) // 由屋主負擔的費用
+  adjustment    Decimal   @default(0) @db.Decimal(12, 2) // 手動調整（正數加給屋主、負數扣）
+  payable       Decimal   @db.Decimal(12, 2) // 該撥給屋主
+  companyIncome Decimal   @db.Decimal(12, 2) // 我方收入（抽成或包租價差）
+  details       Json      @default("{}")
+  status        String    @default("DRAFT") // DRAFT 試算 / CONFIRMED 已確認 / PAID 已撥款
+  paidAt        DateTime?
+  note          String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  owner Owner @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerId, year, month])
+}
+
+// ── 房客線上繳費（綠界全方位金流）────────────────────────────────
+model PaymentGatewayConfig {
+  userId       String    @id
+  provider     String    @default("ECPAY")
+  mode         String    @default("TEST") // TEST 測試環境（不會真的扣款）/ LIVE 正式
+  merchantId   String?
+  credentials  String? // seal(JSON { hashKey, hashIV })
+  enabled      Boolean   @default(false)
+  methods      Json      @default("[\"CREDIT\",\"ATM\"]") // CREDIT 信用卡 / ATM 虛擬帳號 / CVS 超商代碼
+  prepaidTopup Boolean   @default(false) // 開放房客線上儲值預付電費
+  testOk       Boolean?
+  testedAt     DateTime?
+  testMessage  String?
+  updatedAt    DateTime  @updatedAt
+}
+
+model OnlineOrder {
+  id              String    @id @default(cuid())
+  userId          String
+  tenantId        String
+  contractId      String?
+  unitId          String?
+  purpose         String // RENT 繳租 / PREPAID 儲值電費
+  rentRecordIds   Json      @default("[]")
+  amount          Int
+  method          String // CREDIT / ATM / CVS
+  provider        String    @default("ECPAY")
+  mode            String    @default("TEST")
+  merchantTradeNo String    @unique
+  status          String    @default("CREATED") // CREATED 已建立 / WAITING 等待繳費（ATM、超商）/ PAID / FAILED / EXPIRED
+  tradeNo         String?
+  bankCode        String?
+  vAccount        String?
+  paymentNo       String?
+  expireAt        DateTime?
+  paidAt          DateTime?
+  message         String?
+  raw             Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([tenantId, createdAt])
 }

@@ -8,7 +8,7 @@ import HowTo from '../components/HowTo';
 
 interface Item {
   id: string;
-  kind: 'EVENT' | 'RENT' | 'CONTRACT_END' | 'LISTING' | 'MAINTENANCE';
+  kind: 'EVENT' | 'RENT' | 'CONTRACT_END' | 'LISTING' | 'MAINTENANCE' | 'TASK';
   type: string;
   title: string;
   start: string;
@@ -37,6 +37,7 @@ const KINDS: { key: string; label: string; color: string }[] = [
   { key: 'CONTRACT_END', label: '合約到期', color: '#f47230' },
   { key: 'LISTING', label: '刊登到期', color: '#6a4ce2' },
   { key: 'MAINTENANCE', label: '待處理報修', color: '#ee7fac' },
+  { key: 'TASK', label: '任務', color: '#f2a600' },
 ];
 const KIND_COLOR = Object.fromEntries(KINDS.map((k) => [k.key, k.color]));
 const OVERDUE = '#dc3c3d';

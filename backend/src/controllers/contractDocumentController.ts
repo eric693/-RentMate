@@ -3,6 +3,7 @@ import { isOpenEnd } from '../services/rentService';
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../app';
+import { wordToTemplate, WordError } from '../services/wordTemplateService';
 import { sendTenantMessages } from '../services/lineService';
 import { signInviteFlex } from '../services/lineFlex';
 import { resolveSignToken } from './contractController';
@@ -126,6 +127,22 @@ export async function sendContractDocument(req: AuthRequest, res: Response) {
 }
 
 // ── 租約書範本 ────────────────────────────────────────────────────
+
+/** 上傳 Word（.docx）→ 轉成範本文字，常見空白自動換成變數。只解析不存檔，前端確認後再存成範本 */
+export async function parseWordTemplate(req: AuthRequest, res: Response) {
+  const b64 = String(req.body?.file ?? '').replace(/^data:[^,]*,/, '');
+  const name = String(req.body?.filename ?? '');
+  if (!b64) { res.status(400).json({ error: '請選擇 Word 檔' }); return; }
+  if (name && !/\.docx?$/i.test(name)) { res.status(400).json({ error: '請上傳 Word 檔（.docx）' }); return; }
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length > 10 * 1024 * 1024) { res.status(400).json({ error: '檔案超過 10MB' }); return; }
+  try {
+    res.json(wordToTemplate(buf));
+  } catch (e) {
+    if (e instanceof WordError) { res.status(400).json({ error: e.message }); return; }
+    throw e;
+  }
+}
 
 export async function getTemplates(req: AuthRequest, res: Response) {
   const templates = await prisma.contractTemplate.findMany({

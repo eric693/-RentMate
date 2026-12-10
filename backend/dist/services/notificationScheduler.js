@@ -320,6 +320,10 @@ function startScheduler() {
             console.error('[scheduler] renewal 失敗', e);
         }
     }, { timezone: TZ });
+    // 任務：每天 08:00 今日待辦
+    node_cron_1.default.schedule('0 8 * * *', () => {
+        Promise.resolve().then(() => __importStar(require('../controllers/taskController'))).then((m) => m.sendTaskDigests()).then((r) => console.log('[scheduler] task digest', r)).catch((e) => console.error('[scheduler] task digest 失敗', e));
+    }, { timezone: TZ });
     // 報表：每月 1 日 09:30 月結、每週一 08:30 本週摘要
     node_cron_1.default.schedule('30 9 1 * *', () => {
         Promise.resolve().then(() => __importStar(require('./lineReports'))).then((m) => m.sendMonthlyReports()).then((r) => console.log('[scheduler]', r)).catch((e) => console.error('[scheduler] monthly report 失敗', e));

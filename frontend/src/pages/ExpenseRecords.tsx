@@ -22,10 +22,16 @@ export default function ExpenseRecords() {
   const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState('ALL');
   const [search, setSearch] = useState('');
-  const [properties, setProperties] = useState<Property[]>([]);
+  const [properties, setProperties] = useState<(Property & { owner?: { id: string; name: string } | null })[]>([]);
 
   useEffect(() => { fetchData(); }, [year, month]);
   useEffect(() => { api.get('/properties').then((r) => setProperties(r.data)); }, []);
+  const ownerOf = (pid?: string | null) => properties.find((p) => p.id === pid)?.owner ?? null;
+
+  async function toggleCharge(e: Expense) {
+    await api.put(`/expenses/${e.id}/charge-to`, { chargeTo: e.chargeTo === 'OWNER' ? 'SELF' : 'OWNER' });
+    fetchData();
+  }
 
   async function fetchData() {
     setLoading(true);
@@ -46,7 +52,7 @@ export default function ExpenseRecords() {
   const total = shown.reduce((s, e) => s + Number(e.amount), 0);
 
   return (
-    <div className="px-6 py-6 max-w-4xl">
+    <div className="p-4 md:p-6 max-w-4xl">
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-xl font-bold text-gray-800">支出記錄</h1>
@@ -105,6 +111,7 @@ export default function ExpenseRecords() {
                 <th className="text-left px-4 py-3 font-medium">物業／房間</th>
                 <th className="text-left px-4 py-3 font-medium">說明</th>
                 <th className="text-left px-4 py-3 font-medium">日期</th>
+                <th className="text-left px-4 py-3 font-medium">負擔</th>
                 <th className="text-right px-4 py-3 font-medium">金額</th>
                 <th className="px-4 py-3" />
               </tr>
@@ -121,6 +128,13 @@ export default function ExpenseRecords() {
                   <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{e.property?.name ?? '—'}{e.unit?.unitNumber ? ` ${e.unit.unitNumber}` : ''}</td>
                   <td className="px-4 py-3 text-gray-500">{e.description || '—'}</td>
                   <td className="px-4 py-3 text-gray-500">{new Date(e.date).toLocaleDateString('zh-TW')}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {ownerOf(e.propertyId) ? (
+                      <button onClick={() => toggleCharge(e)} title="點一下切換" className={`text-xs px-2 py-0.5 rounded-full ${e.chargeTo === 'OWNER' ? 'bg-orange-50 text-orange-600' : 'bg-gray-100 text-gray-500'}`}>
+                        {e.chargeTo === 'OWNER' ? `屋主 ${ownerOf(e.propertyId)!.name}` : '我方'}
+                      </button>
+                    ) : <span className="text-xs text-gray-300">我方</span>}
+                  </td>
                   <td className="px-4 py-3 text-right font-semibold text-gray-700">NT${Number(e.amount).toLocaleString()}</td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <button onClick={() => setEditing(e)} className="text-xs text-gray-500 hover:text-gray-700 mr-3">編輯</button>
@@ -146,7 +160,7 @@ export default function ExpenseRecords() {
 }
 
 function AddExpenseModal({ expense, properties, onClose, onSaved }: {
-  expense?: Expense; properties: Property[]; onClose: () => void; onSaved: () => void;
+  expense?: Expense; properties: (Property & { owner?: { id: string; name: string } | null })[]; onClose: () => void; onSaved: () => void;
 }) {
   const [form, setForm] = useState({
     propertyId: expense?.propertyId ?? properties[0]?.id ?? '',
@@ -154,11 +168,14 @@ function AddExpenseModal({ expense, properties, onClose, onSaved }: {
     amount: expense ? String(expense.amount) : '',
     date: expense ? String(expense.date).split('T')[0] : new Date().toISOString().split('T')[0],
     description: expense?.description ?? '',
+    chargeTo: (expense?.chargeTo ?? 'SELF') as 'SELF' | 'OWNER',
   });
+  const owner = properties.find((p) => p.id === form.propertyId)?.owner ?? null;
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (expense) await api.put(`/expenses/${expense.id}`, form);
-    else await api.post('/expenses', form);
+    const body = { ...form, chargeTo: owner ? form.chargeTo : 'SELF' };
+    if (expense) await api.put(`/expenses/${expense.id}`, body);
+    else await api.post('/expenses', body);
     onSaved();
   }
   return (
@@ -191,6 +208,17 @@ function AddExpenseModal({ expense, properties, onClose, onSaved }: {
             <label className="block text-sm font-medium text-gray-700 mb-1">日期</label>
             <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="input" required />
           </div>
+          {owner && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">誰負擔</label>
+              <div className="grid grid-cols-2 gap-2">
+                {([['SELF', '我方負擔'], ['OWNER', `屋主負擔（${owner.name}）`]] as const).map(([k, l]) => (
+                  <button type="button" key={k} onClick={() => setForm({ ...form, chargeTo: k })} className={`text-xs rounded-xl border px-2 py-2 ${form.chargeTo === k ? 'border-brand bg-brand/5 text-brand font-medium' : 'border-gray-200 text-gray-600'}`}>{l}</button>
+                ))}
+              </div>
+              <p className="text-xs text-gray-400 mt-1">屋主負擔的會在「屋主對帳與撥款」從撥款扣掉。</p>
+            </div>
+          )}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">說明</label>
             <input type="text" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="input" placeholder="選填" />
