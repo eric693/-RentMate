@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X, Receipt, Search, Download, RefreshCw, Send, Copy, Check, Plus, Trash2, AlertTriangle, Settings2, FileText } from 'lucide-react';
 import api from '../api/client';
+import HowTo from '../components/HowTo';
 import { useAuth } from '../context/AuthContext';
 import { isAdmin } from '../lib/permissions';
 
@@ -59,6 +60,8 @@ export default function Invoices() {
         <h1 className="text-xl font-bold text-gray-800">發票管理</h1>
         <p className="text-sm text-gray-500 mt-1">發票是對「收到的錢」開的：帳單記收款後會出現在待開清單。可串接電子發票平台直接開立，或補登手開的紙本發票號碼。</p>
       </div>
+
+      <HowTo module="invoices" />
 
       {c && c.mode === 'TEST' && (
         <div className="bg-amber-50 border border-amber-100 rounded-xl px-4 py-2.5 text-sm text-amber-700 flex items-start gap-2">

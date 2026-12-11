@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Package, Search, Plus, X, Check, Undo2, Send, Trash2, CornerUpLeft, Snowflake, Mail } from 'lucide-react';
 import api from '../api/client';
+import HowTo from '../components/HowTo';
 
 // 包裹代收：櫃台登記 → 自動 LINE 通知房客 → 領取／退回
 
@@ -49,6 +50,8 @@ export default function Parcels() {
         </div>
         <button onClick={() => setAdding(true)} className="btn-primary text-sm flex items-center gap-1.5"><Plus className="w-4 h-4" />登記包裹</button>
       </div>
+
+      <HowTo module="parcels" />
 
       <div className="flex flex-wrap gap-2 items-center">
         <div className="flex gap-1 bg-white rounded-xl p-1 border border-gray-100">

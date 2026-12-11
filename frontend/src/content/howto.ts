@@ -62,6 +62,7 @@ export const HOWTO: Record<string, HowToContent> = {
       '點「付款連結」會複製這位租客的專屬付款頁網址，貼到 LINE 傳給租客：租客免登入就能看到應繳金額與匯款帳號，轉帳後按「我已轉帳」回報（金額、日期、末五碼、截圖）。',
       '上方分頁可依「租住中／無合約／全部」篩選，搭配搜尋框快速找人。',
       '每位租客的「傳訊息」、右上角的「群發訊息」會開啟「訊息中心」，用 LINE 傳文字、照片、文件給租客。',
+      '公司或一次租好幾間的房客，卡片上有「多間總覽」：各間收租、未繳、押金一頁看完，可「一次加簽多間」並匯出合併報表（見「多間合約」）。',
       '綁定 LINE 的租客也可以自己在官方帳號傳「帳單」查應繳金額與匯款帳號，傳「已轉帳 金額 末五碼」或轉帳截圖回報匯款，系統會同步收到。',
     ],
     notes: ['未綁定 LINE 的租客收不到任何自動通知，只能由房東自行聯絡，建議建檔當下就完成綁定。'],
@@ -234,6 +235,7 @@ export const HOWTO: Record<string, HowToContent> = {
       '回報要對應到一張未繳租金單才能入帳；若顯示「無未繳帳單」，請先到「租金管理」補開該期帳單，或直接在租金單上手動入帳。',
       '匯入銀行對帳單時，金額與末五碼都相符的回報會自動確認，不用一筆一筆按。',
       '同一位租客最多同時有 5 筆待確認的回報。',
+      '開啟「線上繳費」後，房客也可以直接在付款連結刷卡或取 ATM 帳號付款，付款成功自動入帳，不用回報、也不用在這裡確認。',
     ],
   },
 
@@ -291,6 +293,7 @@ export const HOWTO: Record<string, HowToContent> = {
       '同一次見底只會告警一次，儲值回門檻以上才會重置，不會每天重複轟炸租客。',
       '預估用完日期需要至少一筆用電紀錄才算得出來；剛啟用的房間會顯示「用電資料不足」。',
       '餘額可以扣成負數——實際電表可能已經欠費，硬擋反而讓帳對不起來。',
+      '開了線上繳費並勾「開放房客線上儲值預付電費」，房客可以在付款連結用信用卡／ATM 自己儲值，付款成功餘額自動加上去（見「線上繳費」）。',
     ],
   },
 
@@ -303,6 +306,7 @@ export const HOWTO: Record<string, HowToContent> = {
       '支出建立後需點「確認」才會計入財務總覽的淨收入。',
       '誤登的記錄可直接刪除。',
       '可依類別篩選並搜尋說明、物業；每筆支出右側有「編輯」「刪除」。新增時請選擇物業，支出才會列入該物業帳務。',
+      '物業有指定屋主時，新增支出可選「誰負擔」：選「屋主負擔」會在「屋主對帳與撥款」從那位屋主的撥款扣掉；列表的「負擔」欄點一下可以切換。',
     ],
     notes: ['歸屬到物業的支出才會出現在該物業的投報分析中，建議每筆都指定歸屬。'],
   },
@@ -542,6 +546,39 @@ export const HOWTO: Record<string, HowToContent> = {
     ],
   },
 
+  invoices: {
+    title: '發票管理',
+    purpose: '對收到的租金開電子發票（或補登手開的紙本發票），開立後用 LINE 傳給房客，並可作廢、折讓、匯出清冊。',
+    steps: [
+      '先到「設定」選電子發票平台（綠界或 ezPay）、填商店代號與金鑰，按「測試連線」；只想先試用可以留白，測試模式會用平台公開的測試商號。',
+      '帳單記收款後會出現在「待開發票」：勾選一筆或多筆按「開發票（合併一張）」，選個人或公司發票（統編）、載具（手機條碼、自然人憑證、會員載具）或捐贈，可勾「存回租約」下次免填。',
+      '開立後可用 LINE 傳給房客；沒綁 LINE 會給你一段訊息自己傳。',
+      '手開的紙本發票：在待開清單勾帳單按「補登紙本」，記下發票號碼與日期，這幾筆就不會留在待開。',
+      '「發票清單」可依狀態篩選、搜尋發票號碼或買方；開錯可「作廢」，跨期的只能「折讓」；開立失敗的按「重試」，系統會先查平台避免開出兩張。',
+      '「匯出清冊」下載發票明細 Excel 給會計；開啟「收款後自動開立」後，存過買受人資料的租約繳清時，系統每 15 分鐘自動開立並傳給房客。',
+    ],
+    notes: [
+      '測試模式開出來的發票不具法律效力、也不會鎖住帳單；流程走過一遍沒問題再切成正式。切成正式後，開過發票的帳單不能再改金額（要改請作廢或折讓）。',
+      '平台後台的字軌要設成「自動配號」。',
+      '跨月補開的發票日期是開立當天，稅務上屬遲開，開立前會再提醒一次。',
+    ],
+  },
+
+  parcels: {
+    title: '包裹代收',
+    purpose: '管理室代收房客的包裹、信件時登記一下，系統自動用 LINE 通知房客來領，領走或退回都有紀錄。',
+    steps: [
+      '按「登記包裹」，輸入房號或房客名字找到房間，選物流（黑貓、郵局、蝦皮、全家等）、類型（包裹、信件、掛號信、冷藏）、件數，單號與備註可不填。',
+      '勾「用 LINE 通知房客」，登記後房客會馬上收到通知；房客沒綁 LINE 的話畫面會提醒你電話通知。',
+      '房客來領時按「領取」並填領取人（本人直接按確定）；拒收或查無此人按「退回」填原因。',
+      '上方分頁看「待領取／已領取／已退回／全部」，可用房號、房客或單號搜尋；按錯可「改回待領取」，忘了領可按「再通知」。',
+    ],
+    notes: [
+      '放超過 3 天沒領，系統每 3 天會再提醒房客一次；可在「設定 → LINE 自動通知」關閉包裹通知。',
+      '沒有對應房客（例如空房）的包裹不會發通知。',
+    ],
+  },
+
   settings: {
     title: '設定',
     purpose: '設定自動通知的時機、綁定房東 LINE、管理團隊成員權限。',
@@ -601,6 +638,8 @@ export const ROUTE_HOWTO: Record<string, string> = {
   '/owners': 'owners',
   '/tenants/overview': 'corporate',
   '/owners/statements': 'statements',
+  '/invoices': 'invoices',
+  '/parcels': 'parcels',
   '/settings': 'settings',
   '/accounts': 'accounts',
   '/import': 'import',
@@ -608,9 +647,9 @@ export const ROUTE_HOWTO: Record<string, string> = {
 
 /** 介紹頁的模組分組顯示順序 */
 export const INTRO_GROUPS: { group: string; keys: string[] }[] = [
-  { group: '每日營運', keys: ['dashboard', 'calendar', 'tasks', 'bell', 'workbench', 'maintenance'] },
+  { group: '每日營運', keys: ['dashboard', 'calendar', 'tasks', 'bell', 'workbench', 'maintenance', 'parcels'] },
   { group: '房務與租客', keys: ['properties', 'tenants', 'corporate', 'owners', 'statements', 'messages', 'contracts', 'listings'] },
-  { group: '帳務與收款', keys: ['finance', 'onlinepay', 'records', 'stats', 'rent', 'utilities', 'prepaid', 'meters', 'transfers', 'reconcile', 'expenses', 'tax'] },
+  { group: '帳務與收款', keys: ['finance', 'onlinepay', 'records', 'stats', 'rent', 'utilities', 'prepaid', 'meters', 'transfers', 'reconcile', 'expenses', 'invoices', 'tax'] },
   { group: '經營決策', keys: ['roi', 'market'] },
   { group: '系統設定', keys: ['settings', 'accounts', 'import'] },
 ];
