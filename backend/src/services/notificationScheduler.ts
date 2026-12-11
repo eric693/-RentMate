@@ -262,10 +262,13 @@ export async function listingReminders(now = new Date()) {
   });
   const byUser = new Map<string, string[]>();
   const push = (uid: string, line: string) => byUser.set(uid, [...(byUser.get(uid) ?? []), line]);
+  // 合約快到期、提前刊登的房間還是「出租中」，不能當成已出租下架
+  const { upcomingVacancies } = await import('./vacancyService');
+  const soon = await upcomingVacancies({ unitIds: [...new Set(listings.filter((l) => l.unit.status !== 'VACANT').map((l) => l.unitId))] }, now);
   for (const l of listings) {
     const uid = l.unit.property.userId;
     const name = `${l.unit.property.name} ${l.unit.unitNumber}（${l.platform}）`;
-    if (l.unit.status !== 'VACANT') {
+    if (l.unit.status !== 'VACANT' && !soon.has(l.unitId)) {
       await prisma.listingRecord.update({ where: { id: l.id }, data: { status: 'INACTIVE' } });
       push(uid, `✅ ${name} 已出租，系統已改為下架，記得也到 ${l.platform} 關閉刊登`);
       continue;

@@ -15,22 +15,31 @@ const fs_1 = __importDefault(require("fs"));
 const path_1 = __importDefault(require("path"));
 const app_1 = require("../app");
 const uploadService_1 = require("../services/uploadService");
+const vacancyService_1 = require("../services/vacancyService");
 const listingKitService_1 = require("../services/listingKitService");
 async function getVacantUnits(req, res) {
     const properties = await app_1.prisma.property.findMany({
         where: { userId: req.userId },
         include: {
             units: {
-                where: { status: 'VACANT' },
+                where: { status: { in: ['VACANT', 'OCCUPIED'] } },
                 include: { listings: { orderBy: { listedAt: 'desc' } } },
             },
         },
     });
-    const units = properties.flatMap((p) => p.units.map((u) => ({
-        ...u,
-        propertyName: p.name,
-        propertyAddress: p.address,
-    })));
+    // 空房，加上 60 天內合約到期、沒續約的房間（可以先刊登招租）
+    const upcoming = await (0, vacancyService_1.upcomingVacancies)({ userId: req.userId });
+    const units = properties.flatMap((p) => p.units
+        .filter((u) => u.status === 'VACANT' || upcoming.has(u.id))
+        .map((u) => {
+        const up = upcoming.get(u.id);
+        return {
+            ...u,
+            propertyName: p.name,
+            propertyAddress: p.address,
+            upcoming: up ? { availableFrom: up.availableFrom, endDate: up.endDate, tenantName: up.tenantName, declined: up.declined, contractId: up.contractId } : null,
+        };
+    })).sort((a, b) => (a.upcoming ? a.upcoming.availableFrom.getTime() : 0) - (b.upcoming ? b.upcoming.availableFrom.getTime() : 0));
     res.json(units);
 }
 async function addListing(req, res) {
@@ -40,6 +49,10 @@ async function addListing(req, res) {
     });
     if (!unit) {
         res.status(404).json({ error: '找不到房間' });
+        return;
+    }
+    if (unit.status !== 'VACANT' && !(await (0, vacancyService_1.upcomingVacancies)({ unitIds: [unit.id] })).has(unit.id)) {
+        res.status(400).json({ error: `這間房出租中，合約 ${vacancyService_1.UPCOMING_DAYS} 天內到期且沒續約才能提前刊登` });
         return;
     }
     const { platform, url, notes, expiresAt } = req.body;
@@ -110,13 +123,14 @@ async function getListingKit(req, res) {
         // 第一次打開：用房間資料與上一份合約的押金預填
         const last = await app_1.prisma.contract.findFirst({ where: { unitId: unit.id }, orderBy: { startDate: 'desc' } });
         const rent = Number(unit.monthlyRent);
+        const up = (await (0, vacancyService_1.upcomingVacancies)({ unitIds: [unit.id] })).get(unit.id);
         info = (0, listingKitService_1.normalizeListingInfo)({
             kind: unit.type && listingKitService_1.KINDS.includes(unit.type) ? unit.type : undefined,
             areaPing: unit.areaPing != null ? Number(unit.areaPing) : null,
             depositMonths: last && rent > 0 ? Math.round(Number(last.depositAmount) / rent) : 2,
             managementFee: 0,
             minLeaseMonths: 12,
-            moveIn: '隨時',
+            moveIn: up ? `${(0, vacancyService_1.mdTaipei)(up.availableFrom)} 起` : '隨時',
             highlights: unit.description ?? '',
         }, []);
     }

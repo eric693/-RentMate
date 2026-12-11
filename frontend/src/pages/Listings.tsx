@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Home, Plus, Copy, Check, ExternalLink, Trash2, X, RefreshCw,
   Building2, MapPin, Tag, Calendar, ChevronDown, ChevronUp,
@@ -28,7 +29,16 @@ interface VacantUnit {
   propertyName: string;
   propertyAddress: string;
   listings: ListingRecord[];
+  // 合約 60 天內到期、沒續約的出租中房間：可提前招租
+  upcoming?: { availableFrom: string; endDate: string; tenantName: string; declined: boolean; contractId: string } | null;
 }
+
+// 台北時間 M/D
+function md(iso: string) {
+  const d = new Date(new Date(iso).getTime() + 8 * 3600_000);
+  return { m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+}
+function availLabel(iso: string) { const x = md(iso); return `${x.m} 月 ${x.d} 日可入住`; }
 
 const PLATFORMS = [
   { key: '591', label: '591 房屋交易', color: 'bg-red-100 text-red-700', url: 'https://house.591.com.tw/' },
@@ -50,7 +60,7 @@ function generateCopy(unit: VacantUnit): string {
     `✅ 特色：`,
     `  • 近捷運站，交通便利`,
     `  • 環境整潔，管理良好`,
-    `  • 即租即住`,
+    unit.upcoming ? `  • ${md(unit.upcoming.availableFrom).m}/${md(unit.upcoming.availableFrom).d} 起可入住，歡迎預約看房` : `  • 即租即住`,
     unit.description ? `\n📝 備注：${unit.description}` : '',
     ``,
     `📞 請私訊洽詢，謝謝！`,
@@ -68,8 +78,10 @@ export default function Listings() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [listFilter, setListFilter] = useState<'ALL' | 'LISTED' | 'UNLISTED'>('ALL');
+  const [listFilter, setListFilter] = useState<'ALL' | 'SOON' | 'LISTED' | 'UNLISTED'>('ALL');
   const [kitUnit, setKitUnit] = useState<string | null>(null);
+  // 沒有空房時，區分「還沒建房間」和「房間都租出去了」
+  const [roomStats, setRoomStats] = useState<{ total: number; occupied: number } | null>(null);
 
   useEffect(() => { fetchUnits(); }, []);
 
@@ -77,6 +89,11 @@ export default function Listings() {
     setLoading(true);
     const r = await api.get('/listings/vacant');
     setUnits(r.data);
+    if (r.data.length === 0) {
+      const p = await api.get('/properties').catch(() => null);
+      const all = (p?.data ?? []).flatMap((x: { units?: { status: string }[] }) => x.units ?? []);
+      setRoomStats({ total: all.length, occupied: all.filter((u: { status: string }) => u.status === 'OCCUPIED').length });
+    }
     setLoading(false);
   }
 
@@ -128,7 +145,9 @@ export default function Listings() {
         <div>
           <h1 className="text-xl font-bold text-gray-800">空房刊登</h1>
           <p className="text-xs text-gray-400 mt-0.5">
-            {units.length} 間空房 · 管理招租文案與刊登狀態
+            {units.filter((u) => !u.upcoming).length} 間空房
+            {units.some((u) => u.upcoming) && ` · ${units.filter((u) => u.upcoming).length} 間即將空出`}
+            {' · 管理招租文案與刊登狀態'}
           </p>
         </div>
       </div>
@@ -146,7 +165,7 @@ export default function Listings() {
       {units.length > 0 && (
         <div className="flex items-center gap-2 mb-4 flex-wrap">
           <div className="flex gap-1 bg-white rounded-xl p-1 border border-gray-100">
-            {([['ALL', '全部空房'], ['LISTED', '刊登中'], ['UNLISTED', '尚未刊登']] as const).map(([k, l]) => (
+            {([['ALL', '全部'], ...(units.some((u) => u.upcoming) ? [['SOON', '即將空出']] as const : []), ['LISTED', '刊登中'], ['UNLISTED', '尚未刊登']] as const).map(([k, l]) => (
               <button
                 key={k}
                 onClick={() => setListFilter(k)}
@@ -163,17 +182,27 @@ export default function Listings() {
       {loading ? (
         <div className="text-center py-16 text-gray-400">載入中...</div>
       ) : units.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-gray-100 py-16 text-center">
+        <div className="bg-white rounded-2xl border border-gray-100 py-12 px-6 text-center" data-testid="listings-empty">
           <Home className="w-12 h-12 text-gray-200 mx-auto mb-3" />
-          <div className="text-gray-400 text-sm">目前沒有空房</div>
-          <div className="text-gray-300 text-xs mt-1">所有房間均已出租</div>
+          <div className="text-gray-700 font-semibold">目前沒有空房可以刊登</div>
+          <p className="text-sm text-gray-500 mt-2 max-w-md mx-auto leading-relaxed">
+            這頁列出「空房」，以及合約 {60} 天內到期、還沒續約的房間（可以先招租）。
+            {roomStats && (roomStats.total === 0
+              ? '您還沒有建立任何房間，先到「房務」新增物業和房間。'
+              : `您的 ${roomStats.total} 間房${roomStats.occupied === roomStats.total ? '都在出租中' : `有 ${roomStats.occupied} 間出租中，其餘不是空房狀態`}；有房客退租、或新增空房後，就會出現在這裡。`)}
+          </p>
+          <div className="flex items-center justify-center gap-2 mt-5 flex-wrap">
+            <Link to="/properties" className="btn-primary text-sm flex items-center gap-1.5"><Plus className="w-4 h-4" />到房務新增房間</Link>
+            {!!roomStats?.occupied && <Link to="/contracts" className="btn-secondary text-sm">看合約（辦退租）</Link>}
+          </div>
+          <p className="text-xs text-gray-400 mt-4">房間出租後，原本的刊登會自動下架並提醒您到平台關閉。</p>
         </div>
       ) : (
         <div className="space-y-4">
           {units
             .filter((u) => {
               const listed = u.listings.some((l) => l.status === 'ACTIVE');
-              return (listFilter === 'ALL' || (listFilter === 'LISTED' ? listed : !listed))
+              return (listFilter === 'ALL' || (listFilter === 'SOON' ? !!u.upcoming : listFilter === 'LISTED' ? listed : !listed))
                 && matches(search, u.propertyName, u.propertyAddress, u.unitNumber, u.type, ...u.listings.map((l) => `${l.platform} ${l.notes ?? ''}`));
             })
             .map((unit) => {
@@ -199,8 +228,18 @@ export default function Listings() {
                           {unit.floor && (
                             <span className="text-xs text-gray-400">{unit.floor} 樓</span>
                           )}
-                          <span className="text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full font-medium">空房</span>
+                          {unit.upcoming ? (
+                            <span className="text-xs bg-sky-100 text-sky-700 px-2 py-0.5 rounded-full font-medium" data-testid="upcoming-badge">{availLabel(unit.upcoming.availableFrom)}</span>
+                          ) : (
+                            <span className="text-xs bg-orange-100 text-orange-600 px-2 py-0.5 rounded-full font-medium">空房</span>
+                          )}
                         </div>
+                        {unit.upcoming && (
+                          <div className="text-xs text-sky-700 mt-1">
+                            {unit.upcoming.tenantName} 的合約 {md(unit.upcoming.endDate).m}/{md(unit.upcoming.endDate).d} 到期
+                            {unit.upcoming.declined ? '・房客已表示不續約' : '・尚未續約'}
+                          </div>
+                        )}
                         <div className="flex items-center gap-1 text-xs text-gray-400 mt-1">
                           <Building2 className="w-3 h-3" />{unit.propertyName}
                         </div>
